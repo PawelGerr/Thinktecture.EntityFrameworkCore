@@ -128,7 +128,7 @@ public sealed partial class SqliteBulkOperationExecutor
       properties.EnsureNoSeparateOwnedTypesInsideCollectionOwnedType();
 
       var tableName = tableNameProvider.GetValidTableName(entityType);
-      var ctx = bulkOperationContextFactory.CreateForBulkInsert(_ctx, options, properties);
+      var ctx = bulkOperationContextFactory.CreateForBulkInsert(_ctx, entityType, options, properties);
 
       return await ExecuteBulkOperationAsync(entitiesOrValues, tableName.Schema, tableName.Name, ctx, tableNameProvider, cancellationToken);
    }
@@ -151,6 +151,7 @@ public sealed partial class SqliteBulkOperationExecutor
       var tableNameProvider = sqliteOptions.TableNameProvider;
       var tableName = tableNameProvider.GetValidTableName(entityType);
       var ctx = new BulkUpdateContext(_ctx,
+                                      entityType,
                                       _ctx.GetService<IEntityDataReaderFactory>(),
                                       (SqliteConnection)_ctx.Database.GetDbConnection(),
                                       options.KeyProperties.DetermineKeyProperties(entityType),
@@ -179,6 +180,7 @@ public sealed partial class SqliteBulkOperationExecutor
       var tableNameProvider = sqliteOptions.TableNameProvider;
       var tableName = tableNameProvider.GetValidTableName(entityType);
       var ctx = new BulkInsertOrUpdateContext(_ctx,
+                                              entityType,
                                               _ctx.GetService<IEntityDataReaderFactory>(),
                                               (SqliteConnection)_ctx.Database.GetDbConnection(),
                                               sqliteOptions.KeyProperties.DetermineKeyProperties(entityType),

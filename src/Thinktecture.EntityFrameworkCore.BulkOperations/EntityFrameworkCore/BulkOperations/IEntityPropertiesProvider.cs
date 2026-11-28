@@ -35,6 +35,9 @@ public interface IEntityPropertiesProvider
    /// Extracts members from the provided <paramref name="projection"/> and creates an <see cref="IEntityPropertiesProvider"/>
    /// which provides the specified members to the callers.
    /// </summary>
+   /// <remarks>
+   /// For an entity type with a table-per-hierarchy (TPH) mapping, a member of a derived type is selected with a cast, e.g. <c>x => ((Derived)x).Member</c>.
+   /// </remarks>
    /// <param name="projection">Projection to extract the members from.</param>
    /// <typeparam name="T">Type of the entity.</typeparam>
    /// <returns>An instance of <see cref="IEntityPropertiesProvider"/> containing members extracted from <paramref name="projection"/>.</returns>
@@ -45,7 +48,7 @@ public interface IEntityPropertiesProvider
    {
       ArgumentNullException.ThrowIfNull(projection);
 
-      var members = projection.ExtractMembers();
+      var members = projection.ExtractMembers(allowCastToDerivedType: true);
 
       return members.Count == 0 ? Empty : new IncludingEntityPropertiesProvider(members);
    }
@@ -54,14 +57,19 @@ public interface IEntityPropertiesProvider
    /// Extracts members from the provided <paramref name="projection"/> and creates an <see cref="IEntityPropertiesProvider"/>
    /// which provides all properties of the corresponding entity besides the specified members.
    /// </summary>
-   /// <param name="projection"></param>
-   /// <typeparam name="T"></typeparam>
-   /// <returns></returns>
+   /// <remarks>
+   /// For an entity type with a table-per-hierarchy (TPH) mapping, a member of a derived type is selected with a cast, e.g. <c>x => ((Derived)x).Member</c>.
+   /// </remarks>
+   /// <param name="projection">Projection to extract the members to exclude from.</param>
+   /// <typeparam name="T">Type of the entity.</typeparam>
+   /// <returns>An instance of <see cref="IEntityPropertiesProvider"/> providing all properties besides the members extracted from <paramref name="projection"/>.</returns>
+   /// <exception cref="ArgumentNullException"><paramref name="projection"/> is <c>null</c>.</exception>
+   /// <exception cref="NotSupportedException">The <paramref name="projection"/> contains unsupported expressions.</exception>
    public static IEntityPropertiesProvider Exclude<T>(Expression<Func<T, object?>> projection)
    {
       ArgumentNullException.ThrowIfNull(projection);
 
-      var members = projection.ExtractMembers();
+      var members = projection.ExtractMembers(allowCastToDerivedType: true);
 
       return members.Count == 0 ? Default : new ExcludingEntityPropertiesProvider(members);
    }

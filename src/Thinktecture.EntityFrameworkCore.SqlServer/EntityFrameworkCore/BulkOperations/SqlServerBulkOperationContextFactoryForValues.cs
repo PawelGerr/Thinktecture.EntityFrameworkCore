@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Thinktecture.EntityFrameworkCore.Data;
 
@@ -8,7 +9,7 @@ internal class SqlServerBulkOperationContextFactoryForValues : ISqlServerBulkOpe
 {
    public static readonly ISqlServerBulkOperationContextFactory Instance = new SqlServerBulkOperationContextFactoryForValues();
 
-   public ISqlServerBulkOperationContext CreateForBulkInsert(DbContext ctx, SqlServerBulkInsertOptions options, IReadOnlyList<PropertyWithNavigations> properties)
+   public ISqlServerBulkOperationContext CreateForBulkInsert(DbContext ctx, IEntityType entityType, SqlServerBulkInsertOptions options, IReadOnlyList<PropertyWithNavigations> properties)
    {
       return new BulkInsertValueContext(properties,
                                         (SqlConnection)ctx.Database.GetDbConnection(),

@@ -15,6 +15,8 @@ internal class BulkInsertOrUpdateContext : ISqliteBulkOperationContext
    private readonly IReadOnlyList<PropertyWithNavigations> _externalPropertiesToInsert;
    private readonly IReadOnlyList<PropertyWithNavigations> _externalPropertiesToUpdate;
    private readonly DbContext _ctx;
+   // The entity type of the root context; null for an owned type context, which keeps the reader without entity type.
+   private readonly IEntityType? _entityType;
    private readonly IEntityDataReaderFactory _readerFactory;
 
    public IReadOnlyList<PropertyWithNavigations> Properties { get; }
@@ -23,7 +25,9 @@ internal class BulkInsertOrUpdateContext : ISqliteBulkOperationContext
    /// <inheritdoc />
    public IEntityDataReader<T> CreateReader<T>(IEnumerable<T> entities)
    {
-      return _readerFactory.Create(_ctx, entities, Properties, HasExternalProperties);
+      return _entityType is null
+                ? _readerFactory.Create(_ctx, entities, Properties, HasExternalProperties)
+                : _readerFactory.Create(_ctx, _entityType, entities, Properties, HasExternalProperties);
    }
 
    public SqliteAutoIncrementBehavior AutoIncrementBehavior { get; }
@@ -31,6 +35,7 @@ internal class BulkInsertOrUpdateContext : ISqliteBulkOperationContext
 
    public BulkInsertOrUpdateContext(
       DbContext ctx,
+      IEntityType? entityType,
       IEntityDataReaderFactory factory,
       SqliteConnection connection,
       IReadOnlyList<IProperty> keyProperties,
@@ -39,6 +44,7 @@ internal class BulkInsertOrUpdateContext : ISqliteBulkOperationContext
       SqliteAutoIncrementBehavior autoIncrementBehavior)
    {
       _ctx = ctx;
+      _entityType = entityType;
       _readerFactory = factory;
       Connection = connection;
       _keyProperties = keyProperties;
@@ -123,20 +129,10 @@ internal class BulkInsertOrUpdateContext : ISqliteBulkOperationContext
          IEntityType entityType,
          IEnumerable<object> entities,
          SqliteAutoIncrementBehavior autoIncrementBehavior)
-         : base(ctx, factory, sqlCon, GetKeyProperties(entityType), propertiesToInsert, propertiesToUpdate, autoIncrementBehavior)
+         : base(ctx, null, factory, sqlCon, IEntityPropertiesProvider.Default.DetermineKeyProperties(entityType), propertiesToInsert, propertiesToUpdate, autoIncrementBehavior)
       {
          EntityType = entityType;
          Entities = entities;
-      }
-
-      private static IReadOnlyList<IProperty> GetKeyProperties(IEntityType entityType)
-      {
-         var properties = entityType.FindPrimaryKey()?.Properties;
-
-         if (properties is null || properties.Count == 0)
-            throw new Exception($"The entity type '{entityType.Name}' needs a primary key to be able to perform bulk-insert-or-update.");
-
-         return properties;
       }
    }
 }

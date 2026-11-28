@@ -189,6 +189,10 @@ public sealed class MySqlTestDbContext(DbContextOptions<MySqlTestDbContext> opti
                                                       builder.Property(e => e.ColumnWithoutCollation).HasMaxLength(100);
                                                       builder.Property(e => e.ColumnWithCollation).HasMaxLength(100).HasCharSet("utf8mb4").UseCollation("utf8mb4_bin");
                                                    });
+
+      Shape.Configure(modelBuilder);
+      Document.Configure(modelBuilder);
+      Vehicle.Configure(modelBuilder);
    }
 }
 

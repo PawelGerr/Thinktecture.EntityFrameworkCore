@@ -18,10 +18,33 @@ namespace Thinktecture.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "11.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Document", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Documents", (string)null);
+
+                    b.HasDiscriminator<int>("Kind");
+
+                    b.UseTphMappingStrategy();
+                });
 
             modelBuilder.Entity("Thinktecture.TestDatabaseContext.InformationSchemaColumn", b =>
                 {
@@ -198,6 +221,31 @@ namespace Thinktecture.Migrations
                         .HasColumnType("int");
 
                     b.ToTable("KeylessEntities");
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Shape", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Discriminator")
+                        .IsRequired()
+                        .HasMaxLength(13)
+                        .HasColumnType("nvarchar(13)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Shapes", (string)null);
+
+                    b.HasDiscriminator<string>("Discriminator").HasValue("Shape");
+
+                    b.UseTphMappingStrategy();
                 });
 
             modelBuilder.Entity("Thinktecture.TestDatabaseContext.TestEntity", b =>
@@ -779,6 +827,29 @@ namespace Thinktecture.Migrations
                     b.ToView("TestView", (string)null);
                 });
 
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Vehicle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Vehicles", (string)null);
+
+                    b.HasDiscriminator<int>("Kind");
+
+                    b.UseTphMappingStrategy();
+                });
+
             modelBuilder.Entity("Thinktecture:ComplexCollectionParameter:Thinktecture.TestDatabaseContext.MyParameter", b =>
                 {
                     b.Property<Guid>("Column1")
@@ -803,6 +874,96 @@ namespace Thinktecture.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Invoice", b =>
+                {
+                    b.HasBaseType("Thinktecture.TestDatabaseContext.Document");
+
+                    b.Property<int>("Total")
+                        .HasColumnType("int");
+
+                    b.HasDiscriminator().HasValue(1);
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Report", b =>
+                {
+                    b.HasBaseType("Thinktecture.TestDatabaseContext.Document");
+
+                    b.Property<int>("Pages")
+                        .HasColumnType("int");
+
+                    b.HasDiscriminator().HasValue(2);
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Circle", b =>
+                {
+                    b.HasBaseType("Thinktecture.TestDatabaseContext.Shape");
+
+                    b.Property<string>("Color")
+                        .ValueGeneratedOnUpdateSometimes()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("Color");
+
+                    b.Property<int>("Radius")
+                        .HasColumnType("int");
+
+                    b.HasDiscriminator().HasValue("Circle");
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Rectangle", b =>
+                {
+                    b.HasBaseType("Thinktecture.TestDatabaseContext.Shape");
+
+                    b.Property<string>("Color")
+                        .ValueGeneratedOnUpdateSometimes()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("Color");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Style")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("int");
+
+                    b.HasDiscriminator().HasValue("Rectangle");
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Car", b =>
+                {
+                    b.HasBaseType("Thinktecture.TestDatabaseContext.Vehicle");
+
+                    b.Property<int>("Seats")
+                        .HasColumnType("int");
+
+                    b.HasDiscriminator().HasValue(1);
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Truck", b =>
+                {
+                    b.HasBaseType("Thinktecture.TestDatabaseContext.Vehicle");
+
+                    b.Property<int>("Payload")
+                        .HasColumnType("int");
+
+                    b.HasDiscriminator().HasValue(2);
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Square", b =>
+                {
+                    b.HasBaseType("Thinktecture.TestDatabaseContext.Rectangle");
+
+                    b.Property<string>("Label")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasDiscriminator().HasValue("Square");
                 });
 
             modelBuilder.Entity("Thinktecture.TestDatabaseContext.TestEntity", b =>
@@ -1352,6 +1513,31 @@ namespace Thinktecture.Migrations
                         });
 
                     b.Navigation("SeparateEntity")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Thinktecture.TestDatabaseContext.Vehicle", b =>
+                {
+                    b.OwnsOne("Thinktecture.TestDatabaseContext.OwnedEntity", "Inline", b1 =>
+                        {
+                            b1.Property<Guid>("VehicleId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<int>("IntColumn")
+                                .HasColumnType("int");
+
+                            b1.Property<string>("StringColumn")
+                                .HasColumnType("nvarchar(max)");
+
+                            b1.HasKey("VehicleId");
+
+                            b1.ToTable("Vehicles");
+
+                            b1.WithOwner()
+                                .HasForeignKey("VehicleId");
+                        });
+
+                    b.Navigation("Inline")
                         .IsRequired();
                 });
 

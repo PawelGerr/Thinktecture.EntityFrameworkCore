@@ -124,7 +124,7 @@ public sealed partial class SqlServerBulkOperationExecutor
       properties.EnsureNoSeparateOwnedTypesInsideCollectionOwnedType();
 
       var tableName = tableNameProvider.GetValidTableName(entityType);
-      var ctx = bulkOperationContextFactory.CreateForBulkInsert(_ctx, options, properties);
+      var ctx = bulkOperationContextFactory.CreateForBulkInsert(_ctx, entityType, options, properties);
 
       return await BulkInsertAsync(entitiesOrValues, tableName.Schema, tableName.Name, ctx, tableNameProvider, cancellationToken);
    }
@@ -516,7 +516,7 @@ public sealed partial class SqlServerBulkOperationExecutor
    {
       var entityType = _ctx.Model.GetEntityTypeOrTempTableEntityType<T>();
       var propertiesForInsert = options.PropertiesToInsert.DeterminePropertiesForInsert(entityType, true);
-      var propertiesForUpdate = options.PropertiesToUpdate.DeterminePropertiesForInsert(entityType, true);
+      var propertiesForUpdate = options.PropertiesToUpdate.DeterminePropertiesForUpdate(entityType, true);
 
       if (propertiesForInsert.Count == 0)
          throw new ArgumentException("The number of properties to insert cannot be 0.");

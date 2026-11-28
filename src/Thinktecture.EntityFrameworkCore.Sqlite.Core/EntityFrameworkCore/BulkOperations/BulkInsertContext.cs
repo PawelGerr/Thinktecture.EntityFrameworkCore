@@ -7,6 +7,8 @@ namespace Thinktecture.EntityFrameworkCore.BulkOperations;
 internal class BulkInsertContext : ISqliteBulkOperationContext
 {
    private readonly DbContext _ctx;
+   // The entity type of the root context; null for an owned type context, which keeps the reader without entity type.
+   private readonly IEntityType? _entityType;
    private readonly IReadOnlyList<PropertyWithNavigations> _externalProperties;
    private readonly IEntityDataReaderFactory _readerFactory;
 
@@ -19,19 +21,23 @@ internal class BulkInsertContext : ISqliteBulkOperationContext
    /// <inheritdoc />
    public IEntityDataReader<T> CreateReader<T>(IEnumerable<T> entities)
    {
-      return _readerFactory.Create(_ctx, entities, Properties, HasExternalProperties);
+      return _entityType is null
+                ? _readerFactory.Create(_ctx, entities, Properties, HasExternalProperties)
+                : _readerFactory.Create(_ctx, _entityType, entities, Properties, HasExternalProperties);
    }
 
    public SqliteAutoIncrementBehavior AutoIncrementBehavior => Options.AutoIncrementBehavior;
 
    public BulkInsertContext(
       DbContext ctx,
+      IEntityType? entityType,
       IEntityDataReaderFactory factory,
       SqliteConnection sqlCon,
       SqliteBulkInsertOptions options,
       IReadOnlyList<PropertyWithNavigations> properties)
    {
       _ctx = ctx;
+      _entityType = entityType;
       _readerFactory = factory;
       Connection = sqlCon;
       var (ownProperties, externalProperties) = properties.SeparateProperties();
@@ -74,7 +80,7 @@ internal class BulkInsertContext : ISqliteBulkOperationContext
          IReadOnlyList<PropertyWithNavigations> properties,
          IEntityType entityType,
          IEnumerable<object> entities)
-         : base(ctx, factory, sqlCon, options, properties)
+         : base(ctx, null, factory, sqlCon, options, properties)
       {
          EntityType = entityType;
          Entities = entities;

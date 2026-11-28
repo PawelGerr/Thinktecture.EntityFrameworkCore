@@ -9,6 +9,12 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Shape.cs" Link="TestDatabaseContext\Tph\Shape.cs" />
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Document.cs" Link="TestDatabaseContext\Tph\Document.cs" />
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\TphTestData.cs" Link="TestDatabaseContext\Tph\TphTestData.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
       <ProjectReference Include="..\..\src\Thinktecture.EntityFrameworkCore.Relational\Thinktecture.EntityFrameworkCore.Relational.csproj" />
       <ProjectReference Include="..\Thinktecture.EntityFrameworkCore.Sqlite.Testing\Thinktecture.EntityFrameworkCore.Sqlite.Testing.csproj" />
       <ProjectReference Include="..\Thinktecture.EntityFrameworkCore.Testing\Thinktecture.EntityFrameworkCore.Testing.csproj" />

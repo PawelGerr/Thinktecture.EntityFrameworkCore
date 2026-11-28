@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Thinktecture.EntityFrameworkCore.Data;
@@ -8,7 +9,7 @@ internal class NpgsqlBulkOperationContextFactoryForValues : INpgsqlBulkOperation
 {
    public static readonly INpgsqlBulkOperationContextFactory Instance = new NpgsqlBulkOperationContextFactoryForValues();
 
-   public INpgsqlBulkOperationContext CreateForBulkInsert(DbContext ctx, NpgsqlBulkInsertOptions options, IReadOnlyList<PropertyWithNavigations> properties)
+   public INpgsqlBulkOperationContext CreateForBulkInsert(DbContext ctx, IEntityType entityType, NpgsqlBulkInsertOptions options, IReadOnlyList<PropertyWithNavigations> properties)
    {
       return new NpgsqlBulkInsertValueContext(properties,
                                               (NpgsqlConnection)ctx.Database.GetDbConnection(),

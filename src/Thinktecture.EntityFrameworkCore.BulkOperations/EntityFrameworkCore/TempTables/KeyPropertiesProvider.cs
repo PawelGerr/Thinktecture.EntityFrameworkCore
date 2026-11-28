@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
 
 namespace Thinktecture.EntityFrameworkCore.TempTables;
 
@@ -14,7 +15,7 @@ internal class KeyPropertiesProvider : IPrimaryKeyPropertiesProvider
 
    public IReadOnlyCollection<IProperty> GetPrimaryKeyProperties(IEntityType entityType, IReadOnlyCollection<IProperty> tempTableProperties)
    {
-      var keyProperties = _members.ConvertToEntityProperties(entityType);
+      var keyProperties = BulkOperationHierarchy.Canonicalize(entityType, _members.ConvertToEntityProperties(entityType, allowDerivedTypeMembers: false));
       var missingColumns = keyProperties.Except(tempTableProperties);
 
       if (missingColumns.Any())
