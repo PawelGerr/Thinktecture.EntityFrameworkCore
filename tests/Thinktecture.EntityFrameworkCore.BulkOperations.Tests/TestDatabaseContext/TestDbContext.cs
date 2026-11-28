@@ -25,5 +25,9 @@ public class TestDbContext : DbContext
                                                         });
 
       TestEntityWithBaseClass.Configure(modelBuilder);
+      Shape.Configure(modelBuilder);
+      Document.Configure(modelBuilder);
+      Vehicle.Configure(modelBuilder);
+      Parcel.Configure(modelBuilder);
    }
 }

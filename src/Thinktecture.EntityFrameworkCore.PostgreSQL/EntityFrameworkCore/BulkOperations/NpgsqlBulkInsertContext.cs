@@ -8,6 +8,8 @@ internal class NpgsqlBulkInsertContext : INpgsqlBulkOperationContext
 {
    private readonly IReadOnlyList<PropertyWithNavigations> _externalProperties;
    private readonly DbContext _ctx;
+   // The entity type of the root context; null for an owned type context, which keeps the reader without entity type.
+   private readonly IEntityType? _entityType;
    private readonly IEntityDataReaderFactory _readerFactory;
 
    public NpgsqlConnection Connection { get; }
@@ -18,11 +20,14 @@ internal class NpgsqlBulkInsertContext : INpgsqlBulkOperationContext
 
    public IEntityDataReader<T> CreateReader<T>(IEnumerable<T> entities)
    {
-      return _readerFactory.Create(_ctx, entities, Properties, HasExternalProperties);
+      return _entityType is null
+                ? _readerFactory.Create(_ctx, entities, Properties, HasExternalProperties)
+                : _readerFactory.Create(_ctx, _entityType, entities, Properties, HasExternalProperties);
    }
 
    public NpgsqlBulkInsertContext(
       DbContext ctx,
+      IEntityType? entityType,
       IEntityDataReaderFactory factory,
       NpgsqlConnection connection,
       NpgsqlTransaction? transaction,
@@ -30,6 +35,7 @@ internal class NpgsqlBulkInsertContext : INpgsqlBulkOperationContext
       IReadOnlyList<PropertyWithNavigations> properties)
    {
       _ctx = ctx;
+      _entityType = entityType;
       _readerFactory = factory;
       Connection = connection;
       Transaction = transaction;
@@ -69,7 +75,7 @@ internal class NpgsqlBulkInsertContext : INpgsqlBulkOperationContext
          IReadOnlyList<PropertyWithNavigations> properties,
          IEntityType entityType,
          IEnumerable<object> entities)
-         : base(ctx, factory, connection, transaction, options, properties)
+         : base(ctx, null, factory, connection, transaction, options, properties)
       {
          EntityType = entityType;
          Entities = entities;

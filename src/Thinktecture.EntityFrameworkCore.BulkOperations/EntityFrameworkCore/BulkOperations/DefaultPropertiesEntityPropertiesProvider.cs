@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore.Metadata;
+using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
 using Thinktecture.EntityFrameworkCore.Data;
 
 namespace Thinktecture.EntityFrameworkCore.BulkOperations;
@@ -7,10 +8,10 @@ internal class DefaultPropertiesEntityPropertiesProvider : IEntityPropertiesProv
 {
    public IReadOnlyList<IProperty> GetPropertiesForTempTable(IEntityType entityType)
    {
-      if (entityType.GetOwnedTypesProperties(null).Any())
+      if (BulkOperationHierarchy.GetOwnedNavigations(entityType, null).Any())
          throw new NotSupportedException("Temp tables don't support owned entities.");
 
-      return entityType.GetFlattenedProperties().ToList();
+      return GetFlattenedProperties(entityType).ToList();
    }
 
    public IReadOnlyList<IProperty> GetKeyProperties(IEntityType entityType)
@@ -30,20 +31,31 @@ internal class DefaultPropertiesEntityPropertiesProvider : IEntityPropertiesProv
 
    public IReadOnlyList<PropertyWithNavigations> GetPropertiesForUpdate(IEntityType entityType, bool? inlinedOwnTypes)
    {
-      return DeterminePropertiesWithNavigations(entityType, inlinedOwnTypes, IEntityPropertiesProvider.InsertAndUpdateFilter);
+      var properties = DeterminePropertiesWithNavigations(entityType, inlinedOwnTypes, IEntityPropertiesProvider.InsertAndUpdateFilter);
+
+      // The discriminator is read-only after it has been saved.
+      if (entityType.FindDiscriminatorProperty() is { } discriminator)
+         properties.RemoveAll(p => p.Navigations.Count == 0 && p.Property == discriminator);
+
+      return properties;
    }
 
-   private static IReadOnlyList<PropertyWithNavigations> DeterminePropertiesWithNavigations(
+   private static IEnumerable<IProperty> GetFlattenedProperties(IEntityType entityType)
+   {
+      return BulkOperationHierarchy.IsHierarchy(entityType) ? entityType.GetFlattenedPropertiesInHierarchy() : entityType.GetFlattenedProperties();
+   }
+
+   private static List<PropertyWithNavigations> DeterminePropertiesWithNavigations(
       IEntityType entityType,
       bool? inlinedOwnTypes,
       Func<IProperty, IReadOnlyList<INavigation>, bool> filter)
    {
-      var properties = entityType.GetFlattenedProperties()
+      var properties = GetFlattenedProperties(entityType)
                                  .Where(p => filter(p, Array.Empty<INavigation>()))
                                  .Select(p => new PropertyWithNavigations(p, Array.Empty<INavigation>()))
                                  .ToList();
 
-      foreach (var navigation in entityType.GetOwnedTypesProperties(inlinedOwnTypes))
+      foreach (var navigation in BulkOperationHierarchy.GetOwnedNavigations(entityType, inlinedOwnTypes))
       {
          var navigations = new[] { navigation };
          properties.AddPropertiesAndOwnedTypesRecursively(navigation.TargetEntityType, navigations, inlinedOwnTypes, filter);

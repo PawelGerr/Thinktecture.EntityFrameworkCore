@@ -664,7 +664,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       var table = tableNameProvider.GetValidTableName(entityType);
       var tableIdentifier = _sqlGenerationHelper.DelimitIdentifier(table.Name, table.Schema);
 
-      using var reader = _context.GetService<IEntityDataReaderFactory>().Create(_context, entities, ownProperties, ensureReadEntitiesCollection: hasExternalProperties);
+      using var reader = _context.GetService<IEntityDataReaderFactory>().Create(_context, entityType, entities, ownProperties, ensureReadEntitiesCollection: hasExternalProperties);
       var affectedRows = await InsertRowsAsync(reader, tableIdentifier, options.MaxParametersPerStatement, options.CommandTimeout, cancellationToken).ConfigureAwait(false);
 
       if (!hasExternalProperties)
@@ -930,7 +930,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
          {
             await ExecuteSqlAsync(createStatement, cancellationToken).ConfigureAwait(false);
 
-            using var reader = _context.GetService<IEntityDataReaderFactory>().Create(_context, entities, staging.Properties, ensureReadEntitiesCollection: false);
+            using var reader = _context.GetService<IEntityDataReaderFactory>().Create(_context, staging.EntityType, entities, staging.Properties, ensureReadEntitiesCollection: false);
             await InsertRowsAsync(reader,
                                   _sqlGenerationHelper.DelimitIdentifier(nameLease.Name),
                                   staging.MaxParametersPerStatement,

@@ -61,6 +61,29 @@ internal abstract class CompositeTempTableEntityPropertiesProvider : IEntityProp
                                    .ToList();
    }
 
+   // In a TPH hierarchy, the update provider describes an update list, so its columns follow the update rules (an excluded CLR discriminator has no effect).
+   // An entity type without a discriminator keeps the insert and temp table rules of the update provider.
+   private static IReadOnlyList<IProperty> GetUpdatePropertiesForTempTable(IEntityPropertiesProvider propertiesToUpdate, IEntityType entityType)
+   {
+      if (entityType.FindDiscriminatorProperty() is null)
+         return propertiesToUpdate.DeterminePropertiesForTempTable(entityType);
+
+      // All owned types (null), because a temp table rejects every owned type, the rule of the built-in providers for temp table lists.
+      var properties = propertiesToUpdate.DeterminePropertiesForUpdate(entityType, null);
+
+      if (properties.Any(p => p.Navigations.Count != 0))
+         throw new NotSupportedException("Temp tables don't support owned entities.");
+
+      return properties.Select(p => p.Property).ToList();
+   }
+
+   private static IReadOnlyList<PropertyWithNavigations> GetUpdatePropertiesForInsert(IEntityPropertiesProvider propertiesToUpdate, IEntityType entityType, bool? inlinedOwnTypes)
+   {
+      return entityType.FindDiscriminatorProperty() is null
+                ? propertiesToUpdate.DeterminePropertiesForInsert(entityType, inlinedOwnTypes)
+                : propertiesToUpdate.DeterminePropertiesForUpdate(entityType, inlinedOwnTypes);
+   }
+
    private class PropertiesProviderForInsertOrUpdate : CompositeTempTableEntityPropertiesProvider
    {
       private readonly IEntityPropertiesProvider _propertiesToInsert;
@@ -79,15 +102,15 @@ internal abstract class CompositeTempTableEntityPropertiesProvider : IEntityProp
       public override IReadOnlyList<IProperty> GetPropertiesForTempTable(IEntityType entityType)
       {
          return GetProperties(entityType,
-                              _propertiesToInsert.GetPropertiesForTempTable(entityType),
-                              _propertiesToUpdate.GetPropertiesForTempTable(entityType));
+                              _propertiesToInsert.DeterminePropertiesForTempTable(entityType),
+                              GetUpdatePropertiesForTempTable(_propertiesToUpdate, entityType));
       }
 
       public override IReadOnlyList<PropertyWithNavigations> GetPropertiesForInsert(IEntityType entityType, bool? inlinedOwnTypes)
       {
          return GetPropertiesWithNavigations(entityType,
-                                             _propertiesToInsert.GetPropertiesForInsert(entityType, inlinedOwnTypes),
-                                             _propertiesToUpdate.GetPropertiesForInsert(entityType, inlinedOwnTypes));
+                                             _propertiesToInsert.DeterminePropertiesForInsert(entityType, inlinedOwnTypes),
+                                             GetUpdatePropertiesForInsert(_propertiesToUpdate, entityType, inlinedOwnTypes));
       }
 
       public override IReadOnlyList<PropertyWithNavigations> GetPropertiesForUpdate(IEntityType entityType, bool? inlinedOwnTypes)
@@ -114,14 +137,14 @@ internal abstract class CompositeTempTableEntityPropertiesProvider : IEntityProp
       {
          return GetProperties(entityType,
                               Array.Empty<IProperty>(),
-                              _propertiesToUpdate.GetPropertiesForTempTable(entityType));
+                              GetUpdatePropertiesForTempTable(_propertiesToUpdate, entityType));
       }
 
       public override IReadOnlyList<PropertyWithNavigations> GetPropertiesForInsert(IEntityType entityType, bool? inlinedOwnTypes)
       {
          return GetPropertiesWithNavigations(entityType,
                                              Array.Empty<PropertyWithNavigations>(),
-                                             _propertiesToUpdate.GetPropertiesForInsert(entityType, inlinedOwnTypes));
+                                             GetUpdatePropertiesForInsert(_propertiesToUpdate, entityType, inlinedOwnTypes));
       }
 
       public override IReadOnlyList<PropertyWithNavigations> GetPropertiesForUpdate(IEntityType entityType, bool? inlinedOwnTypes)

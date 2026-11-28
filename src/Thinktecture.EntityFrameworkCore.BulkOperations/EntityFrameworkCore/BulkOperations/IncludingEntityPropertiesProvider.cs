@@ -15,12 +15,12 @@ internal sealed class IncludingEntityPropertiesProvider : IEntityPropertiesProvi
 
    public IReadOnlyList<IProperty> GetPropertiesForTempTable(IEntityType entityType)
    {
-      return _members.ConvertToEntityProperties(entityType);
+      return _members.ConvertToEntityProperties(entityType, allowDerivedTypeMembers: true);
    }
 
    public IReadOnlyList<IProperty> GetKeyProperties(IEntityType entityType)
    {
-      return _members.ConvertToEntityProperties(entityType);
+      return _members.ConvertToEntityProperties(entityType, allowDerivedTypeMembers: false);
    }
 
    public IReadOnlyList<PropertyWithNavigations> GetPropertiesForInsert(IEntityType entityType, bool? inlinedOwnTypes)

@@ -45,10 +45,13 @@ internal class TempTableSuffixLeasing : IDisposable
          }
       }
 
-      if (!_lookup.TryGetValue(entityType, out var suffixes))
+      // All types of one table-per-hierarchy (TPH) share the table name, so they share one suffix sequence. TPT and TPC types keep their own sequence.
+      var lookupKey = entityType.FindDiscriminatorProperty() is null ? entityType : entityType.GetRootType();
+
+      if (!_lookup.TryGetValue(lookupKey, out var suffixes))
       {
          suffixes = new TempTableSuffixes();
-         _lookup.Add(entityType, suffixes);
+         _lookup.Add(lookupKey, suffixes);
       }
 
       return suffixes.Lease();

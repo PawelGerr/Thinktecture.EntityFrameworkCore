@@ -125,7 +125,7 @@ public sealed partial class NpgsqlBulkOperationExecutor
       properties.EnsureNoSeparateOwnedTypesInsideCollectionOwnedType();
 
       var tableName = tableNameProvider.GetValidTableName(entityType);
-      var ctx = bulkOperationContextFactory.CreateForBulkInsert(_ctx, options, properties);
+      var ctx = bulkOperationContextFactory.CreateForBulkInsert(_ctx, entityType, options, properties);
 
       return await BulkInsertAsync(entitiesOrValues, tableName.Schema, tableName.Name, ctx, options.Freeze, tableNameProvider, cancellationToken);
    }

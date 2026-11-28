@@ -102,6 +102,9 @@ public class TestDbContext : DbContext, IDbDefaultSchema
       TestEntityWithConvertedComplexType.Configure(modelBuilder);
       TestEntityWithNullableComplexTypes.Configure(modelBuilder);
       TestEntityWithStructsInOptionalComplexType.Configure(modelBuilder);
+      Shape.Configure(modelBuilder);
+      Document.Configure(modelBuilder);
+      Vehicle.Configure(modelBuilder);
 
       ConfigureModel?.Invoke(modelBuilder);
 

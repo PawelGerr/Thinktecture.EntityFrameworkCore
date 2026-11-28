@@ -5,6 +5,14 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Shape.cs" Link="TestDatabaseContext\Tph\Shape.cs" />
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Document.cs" Link="TestDatabaseContext\Tph\Document.cs" />
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Vehicle.cs" Link="TestDatabaseContext\Tph\Vehicle.cs" />
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Parcel.cs" Link="TestDatabaseContext\Tph\Parcel.cs" />
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\OwnedEntity.cs" Link="TestDatabaseContext\OwnedEntity.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
       <ProjectReference Include="..\..\src\Thinktecture.EntityFrameworkCore.BulkOperations\Thinktecture.EntityFrameworkCore.BulkOperations.csproj" />
     </ItemGroup>
 

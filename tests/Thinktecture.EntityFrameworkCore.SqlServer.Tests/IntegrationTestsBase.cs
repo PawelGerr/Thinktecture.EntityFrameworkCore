@@ -45,7 +45,9 @@ public class IntegrationTestsBase : SqlServerDbContextIntegrationTests<TestDbCon
              && entityType.ClrType != typeof(TestEntityWithNestedStructComplexType)
              && entityType.ClrType != typeof(TestEntityWithConvertedComplexType)
              && entityType.ClrType != typeof(TempTableWithConvertedComplexType)
-             && entityType.ClrType != typeof(TempTableWithNestedStringComplexType);
+             && entityType.ClrType != typeof(TempTableWithNestedStringComplexType)
+             && entityType.ClrType != typeof(Parcel)
+             && entityType.ClrType != typeof(HeavyParcel);
    }
 
    protected IntegrationTestsBase(string connectionString, ITestOutputHelper testOutputHelper, ITestIsolationOptions isolationOptions)

@@ -41,6 +41,10 @@ public interface IPrimaryKeyPropertiesProvider
    /// <param name="projection">Projection to extract the members from.</param>
    /// <typeparam name="T">Type of the entity.</typeparam>
    /// <returns>An instance of <see cref="IPrimaryKeyPropertiesProvider"/> containing members extracted from <paramref name="projection"/>.</returns>
+   /// <remarks>
+   /// The projection may select a member through a cast to a derived type, for example <c>x =&gt; ((Derived)x).Id</c>.
+   /// Such a member is accepted when it is declared on the entity type or on one of its base types.
+   /// </remarks>
    /// <exception cref="ArgumentNullException"><paramref name="projection"/> is <c>null</c>.</exception>
    /// <exception cref="ArgumentException">No members couldn't be extracted.</exception>
    /// <exception cref="NotSupportedException">The <paramref name="projection"/> contains unsupported expressions.</exception>
@@ -48,7 +52,7 @@ public interface IPrimaryKeyPropertiesProvider
    {
       ArgumentNullException.ThrowIfNull(projection);
 
-      var members = projection.ExtractMembers();
+      var members = projection.ExtractMembers(allowCastToDerivedType: true);
 
       if (members.Count == 0)
          throw new ArgumentException("The provided projection contains no properties.");
@@ -62,5 +66,6 @@ public interface IPrimaryKeyPropertiesProvider
    /// <param name="entityType">Entity type to get the primary key properties for.</param>
    /// <param name="tempTableProperties">Actual properties of the temp table.</param>
    /// <returns>Properties to use for creation of the primary key.</returns>
+   /// <exception cref="NotSupportedException">A key member is declared on a derived type of <paramref name="entityType"/>, or a member of a derived type is selected for an entity type without a table-per-hierarchy (TPH) mapping.</exception>
    IReadOnlyCollection<IProperty> GetPrimaryKeyProperties(IEntityType entityType, IReadOnlyCollection<IProperty> tempTableProperties);
 }
