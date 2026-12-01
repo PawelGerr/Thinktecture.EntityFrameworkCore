@@ -360,4 +360,12 @@ public class RowNumber : IntegrationTestsBase
       result.Should().HaveCount(2);
       result.Select(e => e.ConvertibleClass).Should().AllBeOfType<long>().And.BeEquivalentTo(new long[] { 1, 2 });
    }
+
+   [Fact]
+   public void Should_translate_Skip_and_Take_to_OFFSET_FETCH_When_window_functions_support_is_enabled()
+   {
+      var sql = ActDbContext.TestEntities.OrderBy(e => e.Id).Skip(1).Take(2).ToQueryString();
+
+      sql.Should().Contain("OFFSET").And.Contain("FETCH NEXT").And.NotContain("ROW_NUMBER");
+   }
 }

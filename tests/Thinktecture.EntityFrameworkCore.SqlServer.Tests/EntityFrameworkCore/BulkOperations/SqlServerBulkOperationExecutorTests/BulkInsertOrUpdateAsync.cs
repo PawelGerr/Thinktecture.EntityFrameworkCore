@@ -702,4 +702,129 @@ public class BulkInsertOrUpdateAsync : IntegrationTestsBase
       var structColumns = await TestEntityWithStructsInOptionalComplexType.QueryStructColumns(AssertDbContext, $"\"{Schema}\".\"TestEntitiesWithStructsInOptionalComplexType\"").ToListAsync();
       structColumns.Should().BeEquivalentTo(entities.Select(TestEntityWithStructsInOptionalComplexType.StructColumns.From));
    }
+
+   [Fact]
+   public async Task Should_use_HOLDLOCK_by_default()
+   {
+      var existingEntity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C01"), RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(existingEntity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      existingEntity.Count = 42;
+      var newEntity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C02"), RequiredName = "RequiredName", Count = 7 };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync(new[] { existingEntity, newEntity }, new SqlServerBulkInsertOrUpdateOptions());
+
+      affectedRows.Should().Be(2);
+      ExecutedCommands.Should().Contain(c => c.Contains("MERGE INTO") && c.Contains("WITH (HOLDLOCK)"));
+      var loaded = await AssertDbContext.TestEntities.ToDictionaryAsync(e => e.Id, e => e.Count);
+      loaded.Should().BeEquivalentTo(new Dictionary<Guid, int> { [existingEntity.Id] = 42, [newEntity.Id] = 7 });
+   }
+
+   [Fact]
+   public async Task Should_emit_HOLDLOCK_twice_When_HoldLock_is_added_to_the_default_MergeTableHints()
+   {
+      var existingEntity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C03"), RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(existingEntity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      existingEntity.Count = 42;
+      var newEntity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C04"), RequiredName = "RequiredName", Count = 7 };
+      var options = new SqlServerBulkInsertOrUpdateOptions { MergeTableHints = { SqlServerTableHintLimited.HoldLock, SqlServerTableHintLimited.RowLock } };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync(new[] { existingEntity, newEntity }, options);
+
+      affectedRows.Should().Be(2);
+      ExecutedCommands.Should().Contain(c => c.Contains("MERGE INTO") && c.Contains("WITH (HOLDLOCK, HOLDLOCK, ROWLOCK)"));
+      var loaded = await AssertDbContext.TestEntities.ToDictionaryAsync(e => e.Id, e => e.Count);
+      loaded.Should().BeEquivalentTo(new Dictionary<Guid, int> { [existingEntity.Id] = 42, [newEntity.Id] = 7 });
+   }
+
+   // Characterization of the current behavior. The docs tell users to keep SqlBulkCopyOptions.KeepIdentity.
+   [Fact]
+   public async Task Should_match_rows_by_generated_identity_values_When_temp_table_SqlBulkCopyOptions_lack_KeepIdentity()
+   {
+      await ArrangeDbContext.BulkInsertAsync(new[] { new TestEntityWithAutoIncrement { Id = 1, Name = "one" }, new TestEntityWithAutoIncrement { Id = 2, Name = "two" } },
+                                             new SqlServerBulkInsertOptions { SqlBulkCopyOptions = SqlBulkCopyOptions.KeepIdentity });
+
+      var entities = new[] { new TestEntityWithAutoIncrement { Id = 2, Name = "two-new" }, new TestEntityWithAutoIncrement { Id = 1, Name = "one-new" } };
+      var options = new SqlServerBulkInsertOrUpdateOptions
+                    {
+                       PropertiesToInsert = IEntityPropertiesProvider.Include<TestEntityWithAutoIncrement>(e => e.Name),
+                       TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.Default }
+                    };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync(entities, options);
+
+      // The temp table generated the ids 1 and 2 in input order, so each value lands in the other row.
+      affectedRows.Should().Be(2);
+      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
+      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [1] = "two-new", [2] = "one-new" });
+   }
+
+   [Fact]
+   public async Task Should_throw_error_8672_When_two_entities_match_the_same_row()
+   {
+      var id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C05");
+      ArrangeDbContext.Add(new TestEntity { Id = id, RequiredName = "RequiredName", Count = 0 });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      var entities = new[] { new TestEntity { Id = id, RequiredName = "RequiredName", Count = 1 }, new TestEntity { Id = id, RequiredName = "RequiredName", Count = 2 } };
+
+      (await SUT.Awaiting(sut => sut.BulkInsertOrUpdateAsync(entities, new SqlServerBulkInsertOrUpdateOptions()))
+                .Should().ThrowAsync<SqlException>())
+         .Which.Number.Should().Be(8672);
+
+      (await AssertDbContext.TestEntities.SingleAsync()).Count.Should().Be(0);
+   }
+
+   [Fact]
+   public async Task Should_throw_error_2627_When_two_new_entities_have_the_same_primary_key()
+   {
+      var id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C06");
+      var entities = new[] { new TestEntity { Id = id, RequiredName = "RequiredName", Count = 1 }, new TestEntity { Id = id, RequiredName = "RequiredName", Count = 2 } };
+
+      (await SUT.Awaiting(sut => sut.BulkInsertOrUpdateAsync(entities, new SqlServerBulkInsertOrUpdateOptions()))
+                .Should().ThrowAsync<SqlException>())
+         .Which.Number.Should().Be(2627);
+
+      (await AssertDbContext.TestEntities.CountAsync()).Should().Be(0);
+   }
+
+   [Fact]
+   public async Task Should_insert_both_entities_When_two_new_entities_have_the_same_non_unique_key()
+   {
+      var entities = new[]
+                     {
+                        new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C07"), Name = "x", RequiredName = "RequiredName" },
+                        new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C08"), Name = "x", RequiredName = "RequiredName" }
+                     };
+      var options = new SqlServerBulkInsertOrUpdateOptions { KeyProperties = IEntityPropertiesProvider.Include<TestEntity>(e => e.Name) };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync(entities, options);
+
+      affectedRows.Should().Be(2);
+      (await AssertDbContext.TestEntities.Select(e => e.Id).ToListAsync()).Should().BeEquivalentTo(entities.Select(e => e.Id));
+   }
+
+   [Fact]
+   public async Task Should_update_all_matching_rows_and_insert_nothing_When_key_properties_are_not_unique()
+   {
+      ArrangeDbContext.AddRange(new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C09"), Name = "x", RequiredName = "RequiredName", Count = 0 },
+                                new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C0A"), Name = "x", RequiredName = "RequiredName", Count = 0 });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      var entity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C0B"), Name = "x", RequiredName = "RequiredName", Count = 5 };
+      var options = new SqlServerBulkInsertOrUpdateOptions
+                    {
+                       KeyProperties = IEntityPropertiesProvider.Include<TestEntity>(e => e.Name),
+                       PropertiesToUpdate = IEntityPropertiesProvider.Include<TestEntity>(e => new { e.Count })
+                    };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync(new[] { entity }, options);
+
+      affectedRows.Should().Be(2);
+      var loaded = await AssertDbContext.TestEntities.ToListAsync();
+      loaded.Should().HaveCount(2).And.AllSatisfy(e => e.Count.Should().Be(5));
+   }
 }
