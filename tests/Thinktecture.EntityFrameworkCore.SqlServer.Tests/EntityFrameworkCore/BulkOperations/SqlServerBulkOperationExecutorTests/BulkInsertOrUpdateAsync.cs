@@ -227,6 +227,46 @@ public class BulkInsertOrUpdateAsync : IntegrationTestsBase
    }
 
    [Fact]
+   public async Task Should_update_rows_by_identity_key_and_insert_unmatched_entity_When_temp_table_SqlBulkCopyOptions_lack_KeepIdentity()
+   {
+      await ArrangeDbContext.BulkInsertAsync(new[] { new TestEntityWithAutoIncrement { Id = 1, Name = "one" }, new TestEntityWithAutoIncrement { Id = 2, Name = "two" } },
+                                             new SqlServerBulkInsertOptions { SqlBulkCopyOptions = SqlBulkCopyOptions.KeepIdentity });
+
+      // Id 0 matches no row. Identity values that the temp table generates (1, 2, 3 in input order) would write "new" into row 1 and insert "one-new".
+      var entities = new[]
+                     {
+                        new TestEntityWithAutoIncrement { Id = 0, Name = "new" },
+                        new TestEntityWithAutoIncrement { Id = 2, Name = "two-new" },
+                        new TestEntityWithAutoIncrement { Id = 1, Name = "one-new" }
+                     };
+      var options = new SqlServerBulkInsertOrUpdateOptions
+                    {
+                       PropertiesToInsert = IEntityPropertiesProvider.Include<TestEntityWithAutoIncrement>(e => e.Name),
+                       TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.Default }
+                    };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync(entities, options);
+
+      affectedRows.Should().Be(3);
+      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToListAsync();
+      loaded.Should().HaveCount(3);
+      loaded.Single(e => e.Id == 1).Name.Should().Be("one-new");
+      loaded.Single(e => e.Id == 2).Name.Should().Be("two-new");
+      // The target table generates the id of the new row, because PropertiesToInsert does not contain the identity column.
+      loaded.Single(e => e.Id is not (1 or 2)).Name.Should().Be("new");
+   }
+
+   [Fact]
+   public void Should_add_KeepIdentity_to_the_temp_table_options_and_keep_the_options_of_the_caller()
+   {
+      var options = new SqlServerBulkInsertOrUpdateOptions { TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.TableLock } };
+
+      options.GetTempTableBulkInsertOptions().SqlBulkCopyOptions.Should().Be(SqlBulkCopyOptions.TableLock | SqlBulkCopyOptions.KeepIdentity);
+      new SqlServerBulkInsertOrUpdateOptions(options).GetTempTableBulkInsertOptions().SqlBulkCopyOptions.Should().Be(SqlBulkCopyOptions.TableLock | SqlBulkCopyOptions.KeepIdentity);
+      options.TempTableOptions.SqlBulkCopyOptions.Should().Be(SqlBulkCopyOptions.TableLock);
+   }
+
+   [Fact]
    public async Task Should_insert_specified_properties_only()
    {
       var testEntity = new TestEntity

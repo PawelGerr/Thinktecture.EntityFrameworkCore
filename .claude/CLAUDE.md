@@ -502,6 +502,7 @@ Key patterns (read templates for full code):
 | Staging `CREATE` outside the `try` that drops the table | After a cancelled `CREATE` the next call on the same open connection fails with error 1050 | Keep the `CREATE` inside that `try` |
 | `ExecuteSqlRawAsync(sql, cancellationToken)` for SQL text that the library builds | `FormatException` "Input string was not in a correct format" for a brace in a default value or an identifier; `{{` is sent as `{` without an error | `BulkOperationsSqlExecutor.ExecuteNonQueryAsync(ctx.Database, sql, cancellationToken)` (`Thinktecture.Internal`) |
 | Embedding a column name, a column type or a JSON property name into a `FromSqlRaw` statement without doubling its braces | `FormatException` at query execution for `HasColumnName("a{b}")`; a name that contains `{0}` or `{1}` gets the parameter placeholder in its place | `EscapeBraces` for every embedded fragment in the collection parameter factories; only the placeholders `{0}` and `{1}` keep single braces |
+| Passing `TempTableOptions.SqlBulkCopyOptions` of a SQL Server bulk update or upsert to the staging `SqlBulkCopy` unchanged | A value without `KeepIdentity` (e.g. `SqlBulkCopyOptions.Default`) lets the staging temp table generate new values for an identity key, and the `MERGE` updates other rows or no rows without an error | `GetTempTableBulkInsertOptions()` of `SqlServerBulkUpdateOptions` and `SqlServerBulkInsertOrUpdateOptions` adds `SqlBulkCopyOptions.KeepIdentity` to its copy of the options; the public temp table API does not add it |
 
 ## Testing
 

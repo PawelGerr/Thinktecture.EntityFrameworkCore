@@ -64,7 +64,7 @@ public class SqlServerBulkOperationTempTableOptions
 
    /// <summary>
    /// Provides the corresponding columns if the primary key should be created.
-   /// The default is <see cref="IPrimaryKeyPropertiesProvider.EntityTypeConfiguration"/>.
+   /// The default is <see cref="IPrimaryKeyPropertiesProvider.None"/>.
    /// </summary>
    public IPrimaryKeyPropertiesProvider? PrimaryKeyCreation { get; set; }
 
@@ -75,6 +75,7 @@ public class SqlServerBulkOperationTempTableOptions
 
    /// <summary>
    /// Options used by <see cref="SqlBulkCopy"/>.
+   /// Bulk update and bulk insert-or-update always add <see cref="Microsoft.Data.SqlClient.SqlBulkCopyOptions.KeepIdentity"/>, so that the temp table keeps the key values of the entities.
    /// </summary>
    public SqlBulkCopyOptions SqlBulkCopyOptions { get; set; }
 
