@@ -80,6 +80,7 @@ public sealed class SqlServerBulkUpdateOptions : ISqlServerMergeOperationOptions
 
    /// <summary>
    /// Gets the options for bulk insert into a temp table.
+   /// The returned SqlBulkCopyOptions always contain <see cref="SqlBulkCopyOptions.KeepIdentity"/>.
    /// </summary>
    public SqlServerTempTableBulkOperationOptions GetTempTableBulkInsertOptions()
    {
@@ -90,6 +91,9 @@ public sealed class SqlServerBulkUpdateOptions : ISqlServerMergeOperationOptions
                     };
 
       TempTableOptions.Populate(options);
+
+      // The MERGE matches the rows by key, so the temp table must keep the key values of the entities, also for an identity column.
+      options.SqlBulkCopyOptions |= SqlBulkCopyOptions.KeepIdentity;
 
       return options;
    }

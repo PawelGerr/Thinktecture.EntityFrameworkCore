@@ -58,7 +58,7 @@ public class NpgsqlBulkOperationTempTableOptions
 
    /// <summary>
    /// Provides the corresponding columns if the primary key should be created.
-   /// The default is <see cref="IPrimaryKeyPropertiesProvider.EntityTypeConfiguration"/>.
+   /// The default is <see cref="IPrimaryKeyPropertiesProvider.None"/>.
    /// </summary>
    public IPrimaryKeyPropertiesProvider? PrimaryKeyCreation { get; set; }
 

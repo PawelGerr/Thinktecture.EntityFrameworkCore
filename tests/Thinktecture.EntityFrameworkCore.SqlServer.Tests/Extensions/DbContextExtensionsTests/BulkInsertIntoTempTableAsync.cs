@@ -320,4 +320,24 @@ public class BulkInsertIntoTempTableAsync : IntegrationTestsBase
       var structColumns = await TestEntityWithStructsInOptionalComplexType.QueryStructColumns(ActDbContext, $"\"{tempTable.Name}\"").ToListAsync();
       structColumns.Should().BeEquivalentTo(new[] { withValues, withNulls }.Select(TestEntityWithStructsInOptionalComplexType.StructColumns.From));
    }
+
+   [Fact]
+   public async Task Should_generate_new_identity_values_When_SqlBulkCopyOptions_lack_KeepIdentity()
+   {
+      var entities = new[] { new TestEntityWithAutoIncrement { Id = 10, Name = "ten" }, new TestEntityWithAutoIncrement { Id = 20, Name = "twenty" } };
+
+      await using var query = await ActDbContext.BulkInsertIntoTempTableAsync(entities);
+
+      (await query.Query.Select(e => e.Id).ToListAsync()).Should().BeEquivalentTo(new[] { 1, 2 });
+   }
+
+   [Fact]
+   public async Task Should_keep_identity_values_When_SqlBulkCopyOptions_contain_KeepIdentity()
+   {
+      var entities = new[] { new TestEntityWithAutoIncrement { Id = 10, Name = "ten" }, new TestEntityWithAutoIncrement { Id = 20, Name = "twenty" } };
+
+      await using var query = await ActDbContext.BulkInsertIntoTempTableAsync(entities, new SqlServerTempTableBulkInsertOptions { SqlBulkCopyOptions = SqlBulkCopyOptions.KeepIdentity });
+
+      (await query.Query.Select(e => e.Id).ToListAsync()).Should().BeEquivalentTo(new[] { 10, 20 });
+   }
 }

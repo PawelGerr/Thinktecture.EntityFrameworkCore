@@ -360,6 +360,82 @@ public class BulkUpdateAsync : IntegrationTestsBase
                                            });
    }
 
+   [Theory]
+   [InlineData(1, 2)]
+   [InlineData(10, 20)]
+   public async Task Should_update_rows_by_identity_key_When_temp_table_SqlBulkCopyOptions_lack_KeepIdentity(int firstId, int secondId)
+   {
+      await ArrangeIdentityRowsAsync((firstId, "first"), (secondId, "second"));
+
+      // Reversed input order: identity values that the temp table generates would match the other row (1, 2) or no row (10, 20).
+      var entities = new[] { new TestEntityWithAutoIncrement { Id = secondId, Name = "second-new" }, new TestEntityWithAutoIncrement { Id = firstId, Name = "first-new" } };
+      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.Default } };
+
+      var affectedRows = await SUT.BulkUpdateAsync(entities, options);
+
+      affectedRows.Should().Be(2);
+      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
+      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [firstId] = "first-new", [secondId] = "second-new" });
+   }
+
+   [Fact]
+   public async Task Should_update_rows_by_identity_key_When_identity_key_is_configured_by_convention_only()
+   {
+      // Removes the explicit UseIdentityColumn(), so the key has only what the conventions add. The table keeps its identity column.
+      ConfigureModel = mb => mb.Entity<TestEntityWithAutoIncrement>().Property(e => e.Id).Metadata.SetValueGenerationStrategy(null);
+
+      var annotation = ActDbContext.Model.FindEntityType(typeof(TestEntityWithAutoIncrement))!.FindProperty(nameof(TestEntityWithAutoIncrement.Id))!.FindAnnotation("SqlServer:ValueGenerationStrategy");
+      annotation.Should().NotBeNull();
+      annotation!.Value.Should().Be(SqlServerValueGenerationStrategy.IdentityColumn);
+
+      // The runtime model has no configuration source, so the design-time model proves that ConfigureModel removed the explicit configuration.
+      var designTimeAnnotation = (IConventionAnnotation)ActDbContext.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(TestEntityWithAutoIncrement))!.FindProperty(nameof(TestEntityWithAutoIncrement.Id))!.FindAnnotation("SqlServer:ValueGenerationStrategy")!;
+      designTimeAnnotation.Value.Should().Be(SqlServerValueGenerationStrategy.IdentityColumn);
+      designTimeAnnotation.GetConfigurationSource().Should().Be(ConfigurationSource.Convention);
+
+      await ArrangeIdentityRowsAsync((1, "one"), (2, "two"));
+
+      var entities = new[] { new TestEntityWithAutoIncrement { Id = 2, Name = "two-new" }, new TestEntityWithAutoIncrement { Id = 1, Name = "one-new" } };
+      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.Default } };
+
+      var affectedRows = await SUT.BulkUpdateAsync(entities, options);
+
+      affectedRows.Should().Be(2);
+      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
+      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [1] = "one-new", [2] = "two-new" });
+   }
+
+   [Fact]
+   public async Task Should_update_rows_by_identity_key_When_temp_table_options_keep_KeepIdentity()
+   {
+      await ArrangeIdentityRowsAsync((1, "one"), (2, "two"));
+
+      var entities = new[] { new TestEntityWithAutoIncrement { Id = 2, Name = "two-new" }, new TestEntityWithAutoIncrement { Id = 1, Name = "one-new" } };
+      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { BatchSize = 5_000 } };
+
+      var affectedRows = await SUT.BulkUpdateAsync(entities, options);
+
+      affectedRows.Should().Be(2);
+      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
+      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [1] = "one-new", [2] = "two-new" });
+   }
+
+   [Fact]
+   public void Should_add_KeepIdentity_to_the_temp_table_options_and_keep_the_options_of_the_caller()
+   {
+      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.TableLock } };
+
+      options.GetTempTableBulkInsertOptions().SqlBulkCopyOptions.Should().Be(SqlBulkCopyOptions.TableLock | SqlBulkCopyOptions.KeepIdentity);
+      new SqlServerBulkUpdateOptions(options).GetTempTableBulkInsertOptions().SqlBulkCopyOptions.Should().Be(SqlBulkCopyOptions.TableLock | SqlBulkCopyOptions.KeepIdentity);
+      options.TempTableOptions.SqlBulkCopyOptions.Should().Be(SqlBulkCopyOptions.TableLock);
+   }
+
+   private async Task ArrangeIdentityRowsAsync(params (int Id, string Name)[] rows)
+   {
+      var entities = rows.Select(r => new TestEntityWithAutoIncrement { Id = r.Id, Name = r.Name }).ToList();
+      await ArrangeDbContext.BulkInsertAsync(entities, new SqlServerBulkInsertOptions { SqlBulkCopyOptions = SqlBulkCopyOptions.KeepIdentity });
+   }
+
    [Fact]
    public async Task Should_update_property_of_base_class()
    {
@@ -642,83 +718,6 @@ public class BulkUpdateAsync : IntegrationTestsBase
       (await AssertDbContext.TestEntities.SingleAsync()).Count.Should().Be(42);
    }
 
-   // Characterization of the current behavior. The docs tell users to keep SqlBulkCopyOptions.KeepIdentity.
-   [Fact]
-   public async Task Should_match_rows_by_generated_identity_values_When_temp_table_SqlBulkCopyOptions_lack_KeepIdentity()
-   {
-      await ArrangeIdentityRowsAsync((1, "one"), (2, "two"));
-
-      var entities = new[] { new TestEntityWithAutoIncrement { Id = 2, Name = "two-new" }, new TestEntityWithAutoIncrement { Id = 1, Name = "one-new" } };
-      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.Default } };
-
-      var affectedRows = await SUT.BulkUpdateAsync(entities, options);
-
-      // The temp table generated the ids 1 and 2 in input order, so each value lands in the other row.
-      affectedRows.Should().Be(2);
-      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
-      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [1] = "two-new", [2] = "one-new" });
-   }
-
-   // Characterization of the current behavior. The docs tell users to keep SqlBulkCopyOptions.KeepIdentity.
-   [Fact]
-   public async Task Should_update_no_row_When_key_values_are_10_and_20_and_temp_table_SqlBulkCopyOptions_lack_KeepIdentity()
-   {
-      await ArrangeIdentityRowsAsync((10, "ten"), (20, "twenty"));
-
-      var entities = new[] { new TestEntityWithAutoIncrement { Id = 10, Name = "ten-new" }, new TestEntityWithAutoIncrement { Id = 20, Name = "twenty-new" } };
-      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.Default } };
-
-      var affectedRows = await SUT.BulkUpdateAsync(entities, options);
-
-      // The temp table generated other ids than 10 and 20, so no row matches.
-      affectedRows.Should().Be(0);
-      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
-      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [10] = "ten", [20] = "twenty" });
-   }
-
-   [Fact]
-   public async Task Should_update_rows_by_identity_key_When_temp_table_options_keep_KeepIdentity()
-   {
-      await ArrangeIdentityRowsAsync((1, "one"), (2, "two"));
-
-      var entities = new[] { new TestEntityWithAutoIncrement { Id = 2, Name = "two-new" }, new TestEntityWithAutoIncrement { Id = 1, Name = "one-new" } };
-      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { BatchSize = 5_000 } };
-
-      var affectedRows = await SUT.BulkUpdateAsync(entities, options);
-
-      affectedRows.Should().Be(2);
-      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
-      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [1] = "one-new", [2] = "two-new" });
-   }
-
-   // Characterization of the current behavior. The docs tell users to keep SqlBulkCopyOptions.KeepIdentity.
-   [Fact]
-   public async Task Should_match_rows_by_generated_identity_values_When_identity_key_is_configured_by_convention_only()
-   {
-      // Removes the explicit UseIdentityColumn(), so the key has only what the conventions add. The table keeps its identity column.
-      ConfigureModel = mb => mb.Entity<TestEntityWithAutoIncrement>().Property(e => e.Id).Metadata.SetValueGenerationStrategy(null);
-
-      var annotation = ActDbContext.Model.FindEntityType(typeof(TestEntityWithAutoIncrement))!.FindProperty(nameof(TestEntityWithAutoIncrement.Id))!.FindAnnotation("SqlServer:ValueGenerationStrategy");
-      annotation.Should().NotBeNull();
-      annotation!.Value.Should().Be(SqlServerValueGenerationStrategy.IdentityColumn);
-
-      // The runtime model has no configuration source, so the design-time model proves that ConfigureModel removed the explicit configuration.
-      var designTimeAnnotation = (IConventionAnnotation)ActDbContext.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(TestEntityWithAutoIncrement))!.FindProperty(nameof(TestEntityWithAutoIncrement.Id))!.FindAnnotation("SqlServer:ValueGenerationStrategy")!;
-      designTimeAnnotation.Value.Should().Be(SqlServerValueGenerationStrategy.IdentityColumn);
-      designTimeAnnotation.GetConfigurationSource().Should().Be(ConfigurationSource.Convention);
-
-      await ArrangeIdentityRowsAsync((1, "one"), (2, "two"));
-
-      var entities = new[] { new TestEntityWithAutoIncrement { Id = 2, Name = "two-new" }, new TestEntityWithAutoIncrement { Id = 1, Name = "one-new" } };
-      var options = new SqlServerBulkUpdateOptions { TempTableOptions = { SqlBulkCopyOptions = SqlBulkCopyOptions.Default } };
-
-      var affectedRows = await SUT.BulkUpdateAsync(entities, options);
-
-      affectedRows.Should().Be(2);
-      var loaded = await AssertDbContext.TestEntitiesWithAutoIncrement.ToDictionaryAsync(e => e.Id, e => e.Name);
-      loaded.Should().BeEquivalentTo(new Dictionary<int, string?> { [1] = "two-new", [2] = "one-new" });
-   }
-
    [Fact]
    public async Task Should_throw_error_8672_When_two_entities_match_the_same_row()
    {
@@ -754,11 +753,5 @@ public class BulkUpdateAsync : IntegrationTestsBase
       affectedRows.Should().Be(2);
       var loaded = await AssertDbContext.TestEntities.ToListAsync();
       loaded.Should().HaveCount(2).And.AllSatisfy(e => e.Count.Should().Be(5));
-   }
-
-   private async Task ArrangeIdentityRowsAsync(params (int Id, string Name)[] rows)
-   {
-      var entities = rows.Select(r => new TestEntityWithAutoIncrement { Id = r.Id, Name = r.Name }).ToList();
-      await ArrangeDbContext.BulkInsertAsync(entities, new SqlServerBulkInsertOptions { SqlBulkCopyOptions = SqlBulkCopyOptions.KeepIdentity });
    }
 }
