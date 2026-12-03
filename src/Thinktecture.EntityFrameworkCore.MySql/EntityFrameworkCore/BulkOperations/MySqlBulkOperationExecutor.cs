@@ -239,7 +239,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
 
       var keys = ToPropertiesWithNavigations(keyProperties);
       var stagingProperties = keys.Concat(propertiesToSet).ToList();
-      var staging = new StagingTable(entityType, table, keys, stagingProperties, mySqlOptions.MaxParametersPerStatement, mySqlOptions.CommandTimeout, false);
+      var staging = new StagingTable(entityType, table, keys, stagingProperties, mySqlOptions.MaxParametersPerStatement, mySqlOptions.CommandTimeout, mySqlOptions.TempTableOptions.TableNameProvider, false);
 
       return await ExecuteInTransactionAsync(token => ExecuteWithStagingTableAsync(staging,
                                                                                    entities,
@@ -276,7 +276,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       var propertiesToSet = propertiesToUpdate.Where(property => !keyProperties.Contains(property.Property) && !primaryKeyProperties.Contains(property.Property)).ToList();
       var keys = ToPropertiesWithNavigations(keyProperties);
       var stagingProperties = keys.Concat(propertiesToInsert).Concat(propertiesToSet).Distinct().ToList();
-      var staging = new StagingTable(entityType, table, keys, stagingProperties, mySqlOptions.MaxParametersPerStatement, mySqlOptions.CommandTimeout, true);
+      var staging = new StagingTable(entityType, table, keys, stagingProperties, mySqlOptions.MaxParametersPerStatement, mySqlOptions.CommandTimeout, mySqlOptions.TempTableOptions.TableNameProvider, true);
 
       return await ExecuteInTransactionAsync(token => ExecuteWithStagingTableAsync(staging,
                                                                                    entities,
@@ -922,7 +922,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
 
       try
       {
-         using var nameLease = ReusingTempTableNameProvider.Instance.LeaseName(_context, staging.EntityType);
+         using var nameLease = (staging.TableNameProvider ?? ReusingTempTableNameProvider.Instance).LeaseName(_context, staging.EntityType);
          var createStatement = CreateStagingTableStatement(staging, nameLease.Name);
          int result;
 
@@ -1116,6 +1116,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
    /// <param name="Properties">Staged properties; the keys come first.</param>
    /// <param name="MaxParametersPerStatement">Parameter budget of the INSERT statements of the fill; <c>null</c> uses the registered value.</param>
    /// <param name="CommandTimeout">Timeout of every statement.</param>
+   /// <param name="TableNameProvider">Provides the name of the staging table; <c>null</c> derives the name from the table of the entity.</param>
    /// <param name="IsUpsert">Indication whether the operation is an upsert; an upsert stages a store-generated key without a key index.</param>
    private sealed record StagingTable(
       IEntityType EntityType,
@@ -1124,5 +1125,6 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       IReadOnlyList<PropertyWithNavigations> Properties,
       int? MaxParametersPerStatement,
       TimeSpan? CommandTimeout,
+      ITempTableNameProvider? TableNameProvider,
       bool IsUpsert);
 }

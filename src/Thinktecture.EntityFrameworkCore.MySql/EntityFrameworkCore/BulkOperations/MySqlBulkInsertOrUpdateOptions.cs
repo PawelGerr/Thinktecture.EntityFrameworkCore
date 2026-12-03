@@ -49,6 +49,11 @@ public sealed class MySqlBulkInsertOrUpdateOptions : IBulkInsertOrUpdateOptions
    /// </summary>
    public TimeSpan? CommandTimeout { get; set; }
 
+   /// <summary>
+   /// Options for the staging temp table.
+   /// </summary>
+   public MySqlBulkOperationTempTableOptions TempTableOptions { get; }
+
    /// <inheritdoc />
    [Obsolete("Use 'TableNameProvider' instead: 'IBulkOperationTableNameProvider.ForRootEntityWithDefaultSchema(tableName)' when only 'TableName' is set, or 'IBulkOperationTableNameProvider.ForRootEntity(tableName, schema)' when 'Schema' is set as well. For a temp table entity use 'IBulkOperationTableNameProvider.ForRootEntity(tableName, schema)', because 'ForRootEntityWithDefaultSchema' throws for temp table entities.")]
    public string? TableName
@@ -90,6 +95,11 @@ public sealed class MySqlBulkInsertOrUpdateOptions : IBulkInsertOrUpdateOptions
       {
          MaxParametersPerStatement = mySqlOptions.MaxParametersPerStatement;
          CommandTimeout = mySqlOptions.CommandTimeout;
+         TempTableOptions = new MySqlBulkOperationTempTableOptions(mySqlOptions.TempTableOptions);
+      }
+      else
+      {
+         TempTableOptions = new MySqlBulkOperationTempTableOptions();
       }
    }
 }

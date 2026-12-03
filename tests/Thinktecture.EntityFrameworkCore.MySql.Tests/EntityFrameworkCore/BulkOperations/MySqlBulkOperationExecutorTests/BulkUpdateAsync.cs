@@ -1125,6 +1125,35 @@ public sealed class BulkUpdateAsync : MySqlIntegrationTestsBase
    }
 
    [Fact]
+   public async Task Should_name_the_staging_table_with_the_provider_of_the_TempTableOptions()
+   {
+      var entity = new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(entity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      entity.Count = 42;
+
+      var tableNameProvider = new RecordingTempTableNameProvider("custom_update_staging");
+      var affectedRows = await SUT.BulkUpdateAsync([entity], new MySqlBulkUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } });
+
+      affectedRows.Should().Be(1);
+      ExecutedCommands.Should().ContainSingle(command => command.StartsWith("CREATE TEMPORARY TABLE `custom_update_staging`", StringComparison.Ordinal));
+      ExecutedCommands.Should().Contain("DROP TEMPORARY TABLE IF EXISTS `custom_update_staging`;");
+      tableNameProvider.LeasedCount.Should().Be(1);
+      tableNameProvider.DisposedCount.Should().Be(1);
+      (await AssertDbContext.TestEntities.SingleAsync()).Count.Should().Be(42);
+   }
+
+   [Fact]
+   public void Should_keep_the_TempTableOptions_when_the_options_are_copied()
+   {
+      var tableNameProvider = new RecordingTempTableNameProvider("custom_update_staging");
+      var options = new MySqlBulkUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } };
+
+      new MySqlBulkUpdateOptions(options).TempTableOptions.TableNameProvider.Should().BeSameAs(tableNameProvider);
+   }
+
+   [Fact]
    public async Task Should_drop_the_staging_table_if_the_update_fails()
    {
       var entity = new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName" };
