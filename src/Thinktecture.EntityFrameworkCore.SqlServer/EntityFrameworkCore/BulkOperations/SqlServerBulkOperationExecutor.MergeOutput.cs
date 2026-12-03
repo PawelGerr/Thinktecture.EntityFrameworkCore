@@ -4,7 +4,7 @@ using Thinktecture.Internal;
 
 namespace Thinktecture.EntityFrameworkCore.BulkOperations;
 
-public sealed partial class SqlServerBulkOperationExecutor
+public sealed partial class SqlServerBulkOperationExecutor : IBulkOperationOutputExecutor
 {
    /// <summary>
    /// Updates existing rows and inserts the missing ones (<c>MERGE</c>) and returns the <c>OUTPUT</c> rows selected by <paramref name="output"/>.
@@ -60,6 +60,65 @@ public sealed partial class SqlServerBulkOperationExecutor
       var plan = SqlServerMergeOutputPlan<T, TResult>.Create(_ctx.Model.GetEntityTypeOrTempTableEntityType<T>(), _sqlGenerationHelper, output);
 
       return await BulkUpdateAsync(entities, options, plan.Sql, (statement, token) => ExecuteMergeAsync(plan, statement, token), cancellationToken);
+   }
+
+   /// <inheritdoc />
+   Task<List<TResult>> IBulkOperationOutputExecutor.BulkInsertOrUpdateAsync<T, TResult>(
+      IEnumerable<T> entities,
+      IBulkInsertOrUpdateOptions options,
+      Expression<Func<BulkOperationOutput<T>, TResult>> output,
+      CancellationToken cancellationToken)
+   {
+      ArgumentNullException.ThrowIfNull(options);
+
+      if (options is not SqlServerBulkInsertOrUpdateOptions sqlServerOptions)
+         sqlServerOptions = new SqlServerBulkInsertOrUpdateOptions(options);
+
+      return BulkInsertOrUpdateAsync(entities, sqlServerOptions, ToMergeOutput(output), cancellationToken);
+   }
+
+   /// <inheritdoc />
+   Task<List<TResult>> IBulkOperationOutputExecutor.BulkUpdateAsync<T, TResult>(
+      IEnumerable<T> entities,
+      IBulkUpdateOptions options,
+      Expression<Func<BulkOperationOutput<T>, TResult>> output,
+      CancellationToken cancellationToken)
+   {
+      ArgumentNullException.ThrowIfNull(options);
+
+      if (options is not SqlServerBulkUpdateOptions sqlServerOptions)
+         sqlServerOptions = new SqlServerBulkUpdateOptions(options);
+
+      return BulkUpdateAsync(entities, sqlServerOptions, ToMergeOutput(output), cancellationToken);
+   }
+
+   // BulkOperationOutput<T> offers "Inserted" only, which SqlServerMergeOutput<T> offers as well.
+   private static Expression<Func<SqlServerMergeOutput<T>, TResult>> ToMergeOutput<T, TResult>(Expression<Func<BulkOperationOutput<T>, TResult>> output)
+      where T : class
+   {
+      ArgumentNullException.ThrowIfNull(output);
+
+      var mergeOutput = Expression.Parameter(typeof(SqlServerMergeOutput<T>), output.Parameters[0].Name);
+      var body = new InsertedRewriter(output.Parameters[0], mergeOutput).Visit(output.Body);
+
+      return Expression.Lambda<Func<SqlServerMergeOutput<T>, TResult>>(body, mergeOutput);
+   }
+
+   private sealed class InsertedRewriter(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+   {
+      protected override Expression VisitMember(MemberExpression node)
+      {
+         return node.Expression == from
+                   ? Expression.Property(to, nameof(SqlServerMergeOutput<>.Inserted))
+                   : base.VisitMember(node);
+      }
+
+      protected override Expression VisitParameter(ParameterExpression node)
+      {
+         return node == from
+                   ? throw new NotSupportedException("The projection must read the properties of the 'Inserted' member of the output row, the output row itself cannot be used on SQL Server.")
+                   : node;
+      }
    }
 
    private Task<List<TResult>> ExecuteMergeAsync<T, TResult>(

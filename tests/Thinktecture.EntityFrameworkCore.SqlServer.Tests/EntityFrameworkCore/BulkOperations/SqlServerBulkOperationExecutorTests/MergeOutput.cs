@@ -101,6 +101,54 @@ public class MergeOutput : IntegrationTestsBase
    }
 
    [Fact]
+   public async Task Should_support_the_provider_independent_BulkOperationOutput_for_BulkInsertOrUpdate()
+   {
+      var existingEntity = new TestEntity { Id = _EXISTING_ID, RequiredName = "Old", Count = 1 };
+      ArrangeDbContext.Add(existingEntity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      existingEntity.Count = 2;
+      var newEntity = new TestEntity { Id = _NEW_ID, RequiredName = "Inserted", Count = 3 };
+
+      // The options are typed as the interface, so the overload of BulkOperationOutput<T> is selected.
+      IBulkInsertOrUpdateOptions options = new SqlServerBulkInsertOrUpdateOptions();
+      var result = await ActDbContext.BulkInsertOrUpdateAsync(new[] { existingEntity, newEntity }, options, row => new { row.Inserted.Id, row.Inserted.Count });
+
+      result.Should().BeEquivalentTo(new[]
+                                     {
+                                        new { Id = _EXISTING_ID, Count = 2 },
+                                        new { Id = _NEW_ID, Count = 3 }
+                                     });
+   }
+
+   [Fact]
+   public async Task Should_support_the_provider_independent_BulkOperationOutput_for_BulkUpdate()
+   {
+      var existingEntity = new TestEntity { Id = _EXISTING_ID, RequiredName = "Old", Count = 1 };
+      ArrangeDbContext.Add(existingEntity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      existingEntity.Count = 2;
+      var missingEntity = new TestEntity { Id = _NEW_ID, RequiredName = "Missing", Count = 9 };
+
+      IBulkUpdateOptions options = new SqlServerBulkUpdateOptions();
+      var result = await ActDbContext.BulkUpdateAsync(new[] { existingEntity, missingEntity }, options, row => row.Inserted);
+
+      result.Should().ContainSingle().Which.Should().BeEquivalentTo(existingEntity, o => o.Excluding(e => e.Parent).Excluding(e => e.Children));
+   }
+
+   [Fact]
+   public async Task Should_throw_if_the_provider_independent_projection_uses_the_output_row_as_a_whole()
+   {
+      var entity = new TestEntity { Id = _NEW_ID, RequiredName = "Name" };
+      IBulkInsertOrUpdateOptions options = new SqlServerBulkInsertOrUpdateOptions();
+
+      await ActDbContext.Awaiting(ctx => ctx.BulkInsertOrUpdateAsync(new[] { entity }, options, row => row))
+                        .Should().ThrowAsync<NotSupportedException>()
+                        .WithMessage("The projection must read the properties of the 'Inserted' member*");
+   }
+
+   [Fact]
    public async Task Should_return_an_empty_list_if_entities_is_empty()
    {
       var result = await ActDbContext.BulkInsertOrUpdateAsync(new List<TestEntity>(), new SqlServerBulkInsertOrUpdateOptions(), row => row.Inserted.Id);
