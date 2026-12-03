@@ -186,4 +186,84 @@ public class MergeOutput : IntegrationTestsBase
                         .Should().ThrowAsync<NotSupportedException>()
                         .WithMessage("'Parent' is not a scalar property*");
    }
+
+   [Fact]
+   public async Task Should_return_the_concrete_types_of_a_TPH_hierarchy_with_a_concrete_base_type()
+   {
+      var shapes = TphTestData.CreateShapes();
+
+      var result = await ActDbContext.BulkInsertOrUpdateAsync(shapes, new SqlServerBulkInsertOrUpdateOptions(), row => row.Inserted);
+
+      result.Should().BeEquivalentTo(shapes.Cast<object>(), options => options.PreferringRuntimeMemberTypes());
+      result.Select(shape => shape.GetType()).Should().BeEquivalentTo(shapes.Select(shape => shape.GetType()));
+   }
+
+   [Fact]
+   public async Task Should_return_the_stored_type_if_it_differs_from_the_type_of_the_input()
+   {
+      ArrangeDbContext.AddRange(TphTestData.CreateShapes());
+      await ArrangeDbContext.SaveChangesAsync();
+
+      // The row is a circle. The input is a plain shape that only renames it, so the stored discriminator is kept.
+      var input = new Shape { Id = TphTestData.C1Id, Name = "renamed" };
+      var options = new SqlServerBulkInsertOrUpdateOptions { PropertiesToUpdate = IEntityPropertiesProvider.Include<Shape>(shape => shape.Name) };
+
+      var result = await ActDbContext.BulkInsertOrUpdateAsync(new[] { input }, options, row => row.Inserted);
+
+      var circle = result.Should().ContainSingle().Which.Should().BeOfType<Circle>().Subject;
+      circle.Name.Should().Be("renamed");
+      circle.Radius.Should().Be(3);
+      circle.Color.Should().Be("red");
+   }
+
+   [Fact]
+   public async Task Should_return_the_properties_of_an_abstract_TPH_base_type()
+   {
+      var documents = new List<Document>
+                      {
+                         new Invoice { Id = new Guid("5A0B1C2D-0031-4000-8000-000000000001"), Kind = 1, Title = "invoice", Total = 5 },
+                         new Report { Id = new Guid("5A0B1C2D-0031-4000-8000-000000000002"), Kind = 2, Title = "report", Pages = 3 }
+                      };
+
+      var ids = await ActDbContext.BulkInsertOrUpdateAsync(documents, new SqlServerBulkInsertOrUpdateOptions(), row => row.Inserted.Id);
+
+      ids.Should().BeEquivalentTo(documents.Select(document => document.Id));
+
+      var whole = await ActDbContext.BulkInsertOrUpdateAsync(documents, new SqlServerBulkInsertOrUpdateOptions(), row => row.Inserted);
+
+      whole.Should().BeEquivalentTo(documents.Cast<object>(), options => options.PreferringRuntimeMemberTypes());
+      whole.Select(document => document.GetType()).Should().BeEquivalentTo(new[] { typeof(Invoice), typeof(Report) });
+   }
+
+   [Fact]
+   public async Task Should_throw_if_the_projection_reads_a_navigation_besides_the_whole_entity()
+   {
+      var entity = new TestEntity { Id = _NEW_ID, RequiredName = "Name" };
+
+      await ActDbContext.Awaiting(ctx => ctx.BulkInsertOrUpdateAsync(new[] { entity }, new SqlServerBulkInsertOrUpdateOptions(), row => new { Entity = row.Inserted, row.Inserted.Parent }))
+                        .Should().ThrowAsync<NotSupportedException>()
+                        .WithMessage("'Parent' is not a scalar property*");
+   }
+   [Fact]
+   public async Task Should_reset_properties_to_null_if_the_database_returns_NULL()
+   {
+      var newEntity = new TestEntity { Id = _NEW_ID, RequiredName = "Inserted", Count = 3 };
+
+      // TestEntity initializes RequiredName with an empty string. The deleted columns of an inserted row are NULL.
+      var result = await ActDbContext.BulkInsertOrUpdateAsync(new[] { newEntity },
+                                                              new SqlServerBulkInsertOrUpdateOptions(),
+                                                              row => new { OldRequiredName = row.Deleted.RequiredName, OldCount = row.Deleted.Count });
+
+      result.Should().ContainSingle().Which.Should().Be(new { OldRequiredName = (string?)null, OldCount = 0 });
+   }
+
+   [Fact]
+   public async Task Should_throw_if_the_projection_reads_a_navigation_of_the_deleted_row_besides_the_whole_entity()
+   {
+      var entity = new TestEntity { Id = _NEW_ID, RequiredName = "Name" };
+
+      await ActDbContext.Awaiting(ctx => ctx.BulkInsertOrUpdateAsync(new[] { entity }, new SqlServerBulkInsertOrUpdateOptions(), row => new { Entity = row.Deleted, row.Deleted.Parent }))
+                        .Should().ThrowAsync<NotSupportedException>()
+                        .WithMessage("'Parent' is not a scalar property*");
+   }
 }
