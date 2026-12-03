@@ -149,6 +149,7 @@ public sealed class NpgsqlDbContextOptionsExtension : DbContextOptionsExtensionB
          services.TryAddScoped<ITempTableBulkInsertExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<IBulkUpdateExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<IBulkInsertOrUpdateExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
+         services.TryAddScoped<IBulkOperationOutputExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<INpgsqlTruncateTableExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<ITruncateTableExecutor>(provider => provider.GetRequiredService<INpgsqlTruncateTableExecutor>());
       }
