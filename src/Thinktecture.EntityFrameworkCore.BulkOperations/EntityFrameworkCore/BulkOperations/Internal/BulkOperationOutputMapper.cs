@@ -72,6 +72,9 @@ public sealed class BulkOperationOutputMapper<T>
                                                   : throw new NotSupportedException($"'{name}' is not a scalar property of the entity '{entityType.DisplayName()}' that is mapped to a column of table '{storeObject.Name}'. Only such properties can be selected from the returned row."))
                                .ToList();
 
+      if (all)
+         EnsureNoUnsupportedMembers(entityType, storeObject);
+
       var properties = all
                           ? GetAllProperties(entityType, storeObject)
                           : members;
@@ -154,6 +157,20 @@ public sealed class BulkOperationOutputMapper<T>
       return _concreteTypes.TryGetValue(value, out var concreteType)
                 ? concreteType
                 : throw new InvalidOperationException($"The discriminator value '{value}' returned by the database does not belong to an entity type of the hierarchy of '{typeof(T).Name}'.");
+   }
+
+   // The whole entity has the scalar properties only. Complex properties and owned types that are stored in the table would be missing
+   // in the returned entity, so the projection must select their scalar properties explicitly.
+   private static void EnsureNoUnsupportedMembers(IEntityType entityType, StoreObjectIdentifier storeObject)
+   {
+      foreach (var type in entityType.GetDerivedTypesInclusive())
+      {
+         if (type.GetDeclaredComplexProperties().FirstOrDefault() is { } complexProperty)
+            throw new NotSupportedException($"The entity '{entityType.DisplayName()}' has the complex property '{complexProperty.Name}', which cannot be returned as part of the whole entity. Select the scalar properties that are needed instead.");
+
+         if (type.GetDeclaredNavigations().FirstOrDefault(navigation => navigation.ForeignKey.IsOwnership && navigation.TargetEntityType.GetTableName() == storeObject.Name) is { } ownedType)
+            throw new NotSupportedException($"The entity '{entityType.DisplayName()}' has the owned type '{ownedType.Name}' that is stored in the same table, which cannot be returned as part of the whole entity. Select the scalar properties that are needed instead.");
+      }
    }
 
    private static List<IProperty> GetAllProperties(IEntityType entityType, StoreObjectIdentifier storeObject)
@@ -258,7 +275,13 @@ public sealed class BulkOperationOutputMapper<T>
       {
          var reader = Expression.Parameter(typeof(DbDataReader));
          var ordinal = Expression.Parameter(typeof(int));
-         var call = Expression.Call(reader, typeMapping.GetDataReaderMethod(), ordinal);
+         var method = typeMapping.GetDataReaderMethod();
+
+         // Some methods are declared on the reader of the provider, e.g. SqlDataReader.GetDateTimeOffset.
+         Expression instance = method.DeclaringType!.IsAssignableFrom(typeof(DbDataReader))
+                                  ? reader
+                                  : Expression.Convert(reader, method.DeclaringType);
+         var call = Expression.Call(instance, method, ordinal);
 
          return Expression.Lambda<Func<DbDataReader, int, object?>>(Expression.Convert(call, typeof(object)), reader, ordinal).Compile();
       }
