@@ -40,6 +40,20 @@ public class BulkOperationOutputMapperTests
       act.Should().Throw<NotSupportedException>().WithMessage("*owned type 'Inline'*");
    }
 
+   [Fact]
+   public void Should_reject_the_whole_entity_if_an_owned_type_in_the_same_table_is_inherited()
+   {
+      var options = new DbContextOptionsBuilder<TestDbContext>().UseSqlite("Data Source=:memory:").Options;
+      using var context = new TestDbContext(options);
+      var entityType = context.Model.GetEntityType(typeof(Car));
+      var storeObject = StoreObjectIdentifier.Create(entityType, StoreObjectType.Table)!.Value;
+
+      // Vehicle owns Inline, Car inherits it.
+      var act = () => BulkOperationOutputMapper<Car>.Create(entityType, storeObject, true, []);
+
+      act.Should().Throw<NotSupportedException>().WithMessage("*owned type 'Inline'*");
+   }
+
    private static (IEntityType EntityType, StoreObjectIdentifier StoreObject) GetEntityType<T>(Action<ModelBuilder> configure)
    {
       var options = new DbContextOptionsBuilder<MapperDbContext>().UseSqlite("Data Source=:memory:").Options;

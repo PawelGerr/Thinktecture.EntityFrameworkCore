@@ -163,14 +163,20 @@ public sealed class BulkOperationOutputMapper<T>
    // in the returned entity, so the projection must select their scalar properties explicitly.
    private static void EnsureNoUnsupportedMembers(IEntityType entityType, StoreObjectIdentifier storeObject)
    {
-      foreach (var type in entityType.GetDerivedTypesInclusive())
-      {
-         if (type.GetDeclaredComplexProperties().FirstOrDefault() is { } complexProperty)
-            throw new NotSupportedException($"The entity '{entityType.DisplayName()}' has the complex property '{complexProperty.Name}', which cannot be returned as part of the whole entity. Select the scalar properties that are needed instead.");
+      // The members of the base types are inherited, the members of the derived types are declared on them.
+      var complexProperty = entityType.GetComplexProperties()
+                                      .Concat(entityType.GetDerivedTypes().SelectMany(static type => type.GetDeclaredComplexProperties()))
+                                      .FirstOrDefault();
 
-         if (type.GetDeclaredNavigations().FirstOrDefault(navigation => navigation.ForeignKey.IsOwnership && navigation.TargetEntityType.GetTableName() == storeObject.Name) is { } ownedType)
-            throw new NotSupportedException($"The entity '{entityType.DisplayName()}' has the owned type '{ownedType.Name}' that is stored in the same table, which cannot be returned as part of the whole entity. Select the scalar properties that are needed instead.");
-      }
+      if (complexProperty is not null)
+         throw new NotSupportedException($"The entity '{entityType.DisplayName()}' has the complex property '{complexProperty.Name}', which cannot be returned as part of the whole entity. Select the scalar properties that are needed instead.");
+
+      var ownedType = entityType.GetNavigations()
+                                .Concat(entityType.GetDerivedTypes().SelectMany(static type => type.GetDeclaredNavigations()))
+                                .FirstOrDefault(navigation => navigation.ForeignKey.IsOwnership && navigation.TargetEntityType.GetTableName() == storeObject.Name);
+
+      if (ownedType is not null)
+         throw new NotSupportedException($"The entity '{entityType.DisplayName()}' has the owned type '{ownedType.Name}' that is stored in the same table, which cannot be returned as part of the whole entity. Select the scalar properties that are needed instead.");
    }
 
    private static List<IProperty> GetAllProperties(IEntityType entityType, StoreObjectIdentifier storeObject)
