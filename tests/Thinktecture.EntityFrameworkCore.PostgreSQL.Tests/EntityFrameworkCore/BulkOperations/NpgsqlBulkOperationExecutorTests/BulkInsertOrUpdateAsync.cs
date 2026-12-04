@@ -443,6 +443,55 @@ public class BulkInsertOrUpdateAsync : IntegrationTestsBase
    }
 
    [Fact]
+   public async Task Should_insert_new_and_skip_conflicting_When_no_properties_to_update()
+   {
+      await Should_insert_new_and_skip_conflicting(IEntityPropertiesProvider.Empty);
+   }
+
+   [Fact]
+   public async Task Should_insert_new_and_skip_conflicting_When_properties_to_update_contain_only_key_properties()
+   {
+      await Should_insert_new_and_skip_conflicting(IEntityPropertiesProvider.Include<TestEntity>(e => e.Id));
+   }
+
+   private async Task Should_insert_new_and_skip_conflicting(IEntityPropertiesProvider propertiesToUpdate)
+   {
+      var existingEntity = new TestEntity
+                           {
+                              Id = new Guid("40B5CA93-5C02-48AD-B8A1-12BC13313866"),
+                              Name = "Original",
+                              RequiredName = "RequiredName",
+                              Count = 1
+                           };
+      ArrangeDbContext.Add(existingEntity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      var conflictingEntity = new TestEntity
+                              {
+                                 Id = new Guid("40B5CA93-5C02-48AD-B8A1-12BC13313866"),
+                                 Name = "Updated",
+                                 RequiredName = "UpdatedRequiredName",
+                                 Count = 99
+                              };
+      var newEntity = new TestEntity
+                      {
+                         Id = new Guid("8AF163D7-D316-4B2D-A62F-6326A80C8BEE"),
+                         Name = "NewName",
+                         RequiredName = "RequiredName",
+                         Count = 2
+                      };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync([conflictingEntity, newEntity],
+                                                           new NpgsqlBulkInsertOrUpdateOptions { PropertiesToUpdate = propertiesToUpdate });
+
+      affectedRows.Should().Be(1);
+      ExecutedCommands.Last().Should().Contain("DO NOTHING").And.NotContain("DO UPDATE");
+
+      var loadedEntities = await AssertDbContext.TestEntities.ToListAsync();
+      loadedEntities.Should().BeEquivalentTo([existingEntity, newEntity]);
+   }
+
+   [Fact]
    public async Task Should_insert_or_update_entities_in_table_name_override()
    {
       await ActDbContext.Database.ExecuteSqlRawAsync($"""
