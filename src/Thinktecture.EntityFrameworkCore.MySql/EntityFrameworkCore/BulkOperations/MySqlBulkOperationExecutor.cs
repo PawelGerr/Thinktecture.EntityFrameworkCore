@@ -923,6 +923,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       try
       {
          using var nameLease = (staging.TableNameProvider ?? ReusingTempTableNameProvider.Instance).LeaseName(_context, staging.EntityType);
+         EnsureStagingTableHidesNoTable(staging.Target, nameLease.Name);
          var createStatement = CreateStagingTableStatement(staging, nameLease.Name);
          int result;
 
@@ -971,6 +972,18 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       {
          _context.Database.SetCommandTimeout(previousCommandTimeout);
       }
+   }
+
+   // A MySQL temporary table hides the table with the same name for the connection. With the name of the target table the statements of the operation fail
+   // with error 1137, and with the name of another model table queries and SaveChanges would use the staging table if its drop failed.
+   private void EnsureStagingTableHidesNoTable(BulkOperationTableName target, string stagingTable)
+   {
+      var hidesTarget = String.Equals(_sqlGenerationHelper.DelimitIdentifier(stagingTable),
+                                      _sqlGenerationHelper.DelimitIdentifier(target.Name, target.Schema),
+                                      StringComparison.OrdinalIgnoreCase);
+
+      if (hidesTarget || MySqlTempTableCreator.HidesModelTable(_context.Model, _sqlGenerationHelper, stagingTable))
+         throw new NotSupportedException($"The staging table name '{stagingTable}' is the name of the target table or of a table of the model. A MySQL temporary table hides the table with the same name for the connection, so the statements of the operation, queries and 'SaveChanges' would use the temporary table. Set 'TempTableOptions.TableNameProvider' of the options to an '{nameof(ITempTableNameProvider)}' that returns a name that is neither the target table nor a table of the model.");
    }
 
    // The cleanup runs also after a cancellation, so it does not use the token of the operation.

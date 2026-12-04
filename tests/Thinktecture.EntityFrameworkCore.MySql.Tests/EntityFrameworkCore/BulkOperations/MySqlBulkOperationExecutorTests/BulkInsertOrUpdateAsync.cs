@@ -1400,6 +1400,139 @@ public sealed class BulkInsertOrUpdateAsync : MySqlIntegrationTestsBase
    }
 
    [Fact]
+   public async Task Should_drop_the_staging_table_of_the_TempTableOptions_if_the_upsert_fails()
+   {
+      // A temp table belongs to the session. The connection stays open, so the upsert and the query below share the session.
+      await ActDbContext.Database.OpenConnectionAsync();
+
+      var tableNameProvider = new RecordingTempTableNameProvider("custom_upsert_staging");
+      var act = () => SUT.BulkInsertOrUpdateAsync([
+                                                     new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Count = 1 },
+                                                     new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Count = 2 }
+                                                  ],
+                                                  new MySqlBulkInsertOrUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } });
+      (await act.Should().ThrowAsync<MySqlException>()).Which.Number.Should().Be(1062);
+
+      ExecutedCommands.Should().Contain("DROP TEMPORARY TABLE IF EXISTS `custom_upsert_staging`;");
+      tableNameProvider.LeasedCount.Should().Be(1);
+      tableNameProvider.DisposedCount.Should().Be(1);
+      var query = () => ActDbContext.Database.ExecuteSqlRawAsync("SELECT 1 FROM `custom_upsert_staging`");
+      (await query.Should().ThrowAsync<MySqlException>()).Which.Number.Should().Be(1146);
+   }
+
+   [Theory]
+   [InlineData("TestEntities")]
+   [InlineData("TestEntitiesWithAutoIncrement")]
+   public async Task Should_throw_if_the_staging_table_name_is_the_name_of_a_table_of_the_model(string stagingTableName)
+   {
+      ArrangeDbContext.Add(new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName" });
+      await ArrangeDbContext.SaveChangesAsync();
+      var executedCommandCount = ExecutedCommands.Count;
+
+      var tableNameProvider = new RecordingTempTableNameProvider(stagingTableName);
+      var act = () => SUT.BulkInsertOrUpdateAsync([
+                                                     new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Count = 42 },
+                                                     new TestEntity { Id = _OTHER_TEST_ENTITY_ID, RequiredName = "RequiredName", Count = 1 }
+                                                  ],
+                                                  new MySqlBulkInsertOrUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } });
+
+      await act.Should().ThrowAsync<NotSupportedException>().WithMessage($"*'{stagingTableName}'*TempTableOptions.TableNameProvider*");
+
+      ExecutedCommands.Should().HaveCount(executedCommandCount);
+      tableNameProvider.DisposedCount.Should().Be(1);
+      (await AssertDbContext.TestEntities.SingleAsync()).Count.Should().Be(0);
+   }
+
+   [Fact]
+   public async Task Should_throw_if_the_staging_table_name_is_the_name_of_the_target_table()
+   {
+      await CreateRedirectTableAsync("TestEntities_BulkUpsertRedirect");
+
+      try
+      {
+         ActDbContext.Database.SetCommandTimeout(17);
+         var executedCommandCount = ExecutedCommands.Count;
+         var tableNameProvider = new RecordingTempTableNameProvider("TestEntities_BulkUpsertRedirect");
+         var act = () => SUT.BulkInsertOrUpdateAsync([
+                                                        new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "UpdatedName" },
+                                                        new TestEntity { Id = _OTHER_TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "NewName" }
+                                                     ],
+                                                     new MySqlBulkInsertOrUpdateOptions
+                                                     {
+                                                        TableNameProvider = IBulkOperationTableNameProvider.ForRootEntity("TestEntities_BulkUpsertRedirect"),
+                                                        TempTableOptions = { TableNameProvider = tableNameProvider },
+                                                        CommandTimeout = TimeSpan.FromSeconds(30)
+                                                     });
+
+         await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*'TestEntities_BulkUpsertRedirect'*TempTableOptions.TableNameProvider*");
+
+         ExecutedCommands.Should().HaveCount(executedCommandCount);
+         tableNameProvider.DisposedCount.Should().Be(1);
+         ActDbContext.Database.GetCommandTimeout().Should().Be(17);
+         (await LoadColumnAsync<string>("TestEntities_BulkUpsertRedirect", "Name")).Should().Equal("OldName");
+      }
+      finally
+      {
+         await DropTablesAsync("TestEntities_BulkUpsertRedirect");
+      }
+   }
+
+   [Fact]
+   public async Task Should_throw_if_the_default_staging_table_name_is_the_name_of_the_target_table()
+   {
+      // The default provider leases "<table of the entity>_<suffix>", and the first lease of the context has the suffix 1.
+      await CreateRedirectTableAsync("TestEntities_1");
+
+      try
+      {
+         var act = () => SUT.BulkInsertOrUpdateAsync([
+                                                        new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "UpdatedName" },
+                                                        new TestEntity { Id = _OTHER_TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "NewName" }
+                                                     ],
+                                                     new MySqlBulkInsertOrUpdateOptions { TableNameProvider = IBulkOperationTableNameProvider.ForRootEntity("TestEntities_1") });
+
+         await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*'TestEntities_1'*TempTableOptions.TableNameProvider*");
+
+         (await LoadColumnAsync<string>("TestEntities_1", "Name")).Should().Equal("OldName");
+      }
+      finally
+      {
+         await DropTablesAsync("TestEntities_1");
+      }
+   }
+
+   [Fact]
+   public async Task Should_insert_or_update_the_table_of_the_TableNameProvider_with_the_staging_table_of_the_TempTableOptions()
+   {
+      await CreateRedirectTableAsync("TestEntities_BulkUpsertRedirect");
+
+      try
+      {
+         var tableNameProvider = new RecordingTempTableNameProvider("custom_upsert_staging");
+         var affectedRows = await SUT.BulkInsertOrUpdateAsync([
+                                                                 new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "UpdatedName" },
+                                                                 new TestEntity { Id = _OTHER_TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "NewName" }
+                                                              ],
+                                                              new MySqlBulkInsertOrUpdateOptions
+                                                              {
+                                                                 TableNameProvider = IBulkOperationTableNameProvider.ForRootEntity("TestEntities_BulkUpsertRedirect"),
+                                                                 TempTableOptions = { TableNameProvider = tableNameProvider }
+                                                              });
+
+         affectedRows.Should().Be(2);
+         ExecutedCommands.Should().ContainSingle(command => command.StartsWith("CREATE TEMPORARY TABLE `custom_upsert_staging`", StringComparison.Ordinal)
+                                                            && command.EndsWith("FROM `TestEntities_BulkUpsertRedirect` LIMIT 0;", StringComparison.Ordinal));
+         tableNameProvider.DisposedCount.Should().Be(1);
+         (await LoadColumnAsync<string>("TestEntities_BulkUpsertRedirect", "Name")).Should().BeEquivalentTo(["NewName", "UpdatedName"]);
+         (await AssertDbContext.TestEntities.CountAsync()).Should().Be(0, "original table should be empty");
+      }
+      finally
+      {
+         await DropTablesAsync("TestEntities_BulkUpsertRedirect");
+      }
+   }
+
+   [Fact]
    public async Task Should_update_and_upsert_if_session_uses_safe_updates()
    {
       var existingEntity = new TestEntityWithAutoIncrement { Name = "original value" };
