@@ -84,7 +84,7 @@ dotnet test tests/Thinktecture.EntityFrameworkCore.SqlServer.Tests/ -c Release  
 | Target framework | `net11.0` |
 | Language | C# 15.0, nullable enabled, implicit usings |
 | EF Core | 11.0.0 (`Microsoft.EntityFrameworkCore.*`) |
-| PostgreSQL | Npgsql.EntityFrameworkCore.PostgreSQL 11.0.0-rc.3; Npgsql pins EF Core to rc.3 exactly, so the PostgreSQL project references `Microsoft.EntityFrameworkCore.Relational` directly to resolve 11.0.0 (NU1608 is suppressed in the PostgreSQL projects, and `VersionSuffix` `rc.3` in the PostgreSQL csproj keeps its package a prerelease also for a release tag; remove the reference, the suppression and the suffix when Npgsql 11.0.0 GA is used) |
+| PostgreSQL | Npgsql.EntityFrameworkCore.PostgreSQL 11.0.0 |
 | MySQL | Microting.EntityFrameworkCore.MySql 11.0.0 (MySqlConnector); tests use MySQL 8.4, MariaDB is not tested |
 | Testing | xUnit 2.9.3 + AwesomeAssertions 9.6.0 + NSubstitute 6.2.0 |
 | Logging | Serilog.Extensions.Logging 10.0.0 + Serilog.Sinks.XUnit 3.0.19 |
