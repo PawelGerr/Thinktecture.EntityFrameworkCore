@@ -768,7 +768,10 @@ public sealed partial class NpgsqlBulkOperationExecutor
             isFirstIteration = false;
          }
 
-         if (conflictDoNothing)
+         var columnsToUpdate = propertiesToUpdate.Select(p => p.Property).Except(keyProperties).ToList();
+
+         // An empty update set would render "DO UPDATE SET ;", which is a syntax error.
+         if (conflictDoNothing || columnsToUpdate.Count == 0)
          {
             sb.Append(") DO NOTHING");
          }
@@ -778,7 +781,7 @@ public sealed partial class NpgsqlBulkOperationExecutor
 
             isFirstIteration = true;
 
-            foreach (var property in propertiesToUpdate.Select(p => p.Property).Except(keyProperties))
+            foreach (var property in columnsToUpdate)
             {
                if (!isFirstIteration)
                   sb.Append(", ");
