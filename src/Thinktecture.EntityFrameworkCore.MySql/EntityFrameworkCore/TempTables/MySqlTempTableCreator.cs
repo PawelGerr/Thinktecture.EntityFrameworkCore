@@ -205,13 +205,21 @@ public sealed class MySqlTempTableCreator : ITempTableCreator
    // A MySQL temporary table hides the base table with the same name for the connection, so queries and SaveChanges would use the temporary table.
    private void EnsureNoModelTableIsHidden(string tempTableName)
    {
-      var identifier = _sqlGenerationHelper.DelimitIdentifier(tempTableName);
-      var hidesModelTable = _context.Model.GetRelationalModel().Tables
-                                    .Any(table => String.Equals(_sqlGenerationHelper.DelimitIdentifier(table.Name, table.Schema), identifier, StringComparison.OrdinalIgnoreCase)
-                                                  && table.EntityTypeMappings.Any(mapping => !IsTempTableEntity(mapping.TypeBase.ContainingEntityType)));
-
-      if (hidesModelTable)
+      if (HidesModelTable(_context.Model, _sqlGenerationHelper, tempTableName))
          throw new NotSupportedException($"The temporary table name '{tempTableName}' is the name of a table of the model. A MySQL temporary table hides the table with the same name for the connection, so queries and 'SaveChanges' would use the temporary table. Use an '{nameof(ITempTableNameProvider)}' that returns a name that is not a table of the model.");
+   }
+
+   /// <summary>
+   /// Indicates whether a temporary table with the provided name hides a table of the relational model that maps an entity type other than a temp table entity.
+   /// The delimited identifiers are compared case-insensitively.
+   /// </summary>
+   internal static bool HidesModelTable(IModel model, ISqlGenerationHelper sqlGenerationHelper, string tempTableName)
+   {
+      var identifier = sqlGenerationHelper.DelimitIdentifier(tempTableName);
+
+      return model.GetRelationalModel().Tables
+                  .Any(table => String.Equals(sqlGenerationHelper.DelimitIdentifier(table.Name, table.Schema), identifier, StringComparison.OrdinalIgnoreCase)
+                                && table.EntityTypeMappings.Any(mapping => !IsTempTableEntity(mapping.TypeBase.ContainingEntityType)));
    }
 
    private static bool IsTempTableEntity(IEntityType entityType)
