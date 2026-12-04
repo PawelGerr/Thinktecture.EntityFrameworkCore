@@ -1125,6 +1125,35 @@ public sealed class BulkUpdateAsync : MySqlIntegrationTestsBase
    }
 
    [Fact]
+   public async Task Should_name_the_staging_table_with_the_provider_of_the_TempTableOptions()
+   {
+      var entity = new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(entity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      entity.Count = 42;
+
+      var tableNameProvider = new RecordingTempTableNameProvider("custom_update_staging");
+      var affectedRows = await SUT.BulkUpdateAsync([entity], new MySqlBulkUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } });
+
+      affectedRows.Should().Be(1);
+      ExecutedCommands.Should().ContainSingle(command => command.StartsWith("CREATE TEMPORARY TABLE `custom_update_staging`", StringComparison.Ordinal));
+      ExecutedCommands.Should().Contain("DROP TEMPORARY TABLE IF EXISTS `custom_update_staging`;");
+      tableNameProvider.LeasedCount.Should().Be(1);
+      tableNameProvider.DisposedCount.Should().Be(1);
+      (await AssertDbContext.TestEntities.SingleAsync()).Count.Should().Be(42);
+   }
+
+   [Fact]
+   public void Should_keep_the_TempTableOptions_when_the_options_are_copied()
+   {
+      var tableNameProvider = new RecordingTempTableNameProvider("custom_update_staging");
+      var options = new MySqlBulkUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } };
+
+      new MySqlBulkUpdateOptions(options).TempTableOptions.TableNameProvider.Should().BeSameAs(tableNameProvider);
+   }
+
+   [Fact]
    public async Task Should_drop_the_staging_table_if_the_update_fails()
    {
       var entity = new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName" };
@@ -1145,6 +1174,135 @@ public sealed class BulkUpdateAsync : MySqlIntegrationTestsBase
       entity.Count = 42;
       (await SUT.BulkUpdateAsync([entity], new MySqlBulkUpdateOptions())).Should().Be(1);
       (await AssertDbContext.TestEntities.SingleAsync()).Count.Should().Be(42);
+   }
+
+   [Fact]
+   public async Task Should_drop_the_staging_table_of_the_TempTableOptions_if_the_update_fails()
+   {
+      ArrangeDbContext.Add(new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName" });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      // A temp table belongs to the session. The connection stays open, so the update and the query below share the session.
+      await ActDbContext.Database.OpenConnectionAsync();
+
+      var tableNameProvider = new RecordingTempTableNameProvider("custom_update_staging");
+      var act = () => SUT.BulkUpdateAsync([
+                                             new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Count = 1 },
+                                             new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Count = 2 }
+                                          ],
+                                          new MySqlBulkUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } });
+      (await act.Should().ThrowAsync<MySqlException>()).Which.Number.Should().Be(1062);
+
+      ExecutedCommands.Should().Contain("DROP TEMPORARY TABLE IF EXISTS `custom_update_staging`;");
+      tableNameProvider.LeasedCount.Should().Be(1);
+      tableNameProvider.DisposedCount.Should().Be(1);
+      var query = () => ActDbContext.Database.ExecuteSqlRawAsync("SELECT 1 FROM `custom_update_staging`");
+      (await query.Should().ThrowAsync<MySqlException>()).Which.Number.Should().Be(1146);
+   }
+
+   [Theory]
+   [InlineData("TestEntities")]
+   [InlineData("TestEntitiesWithAutoIncrement")]
+   public async Task Should_throw_if_the_staging_table_name_is_the_name_of_a_table_of_the_model(string stagingTableName)
+   {
+      var entity = new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(entity);
+      await ArrangeDbContext.SaveChangesAsync();
+      var executedCommandCount = ExecutedCommands.Count;
+
+      entity.Count = 42;
+      var tableNameProvider = new RecordingTempTableNameProvider(stagingTableName);
+
+      await SUT.Awaiting(sut => sut.BulkUpdateAsync([entity], new MySqlBulkUpdateOptions { TempTableOptions = { TableNameProvider = tableNameProvider } }))
+               .Should().ThrowAsync<NotSupportedException>()
+               .WithMessage($"*'{stagingTableName}'*TempTableOptions.TableNameProvider*");
+
+      ExecutedCommands.Should().HaveCount(executedCommandCount);
+      tableNameProvider.DisposedCount.Should().Be(1);
+      (await AssertDbContext.TestEntities.SingleAsync()).Count.Should().Be(0);
+   }
+
+   [Fact]
+   public async Task Should_throw_if_the_staging_table_name_is_the_name_of_the_target_table()
+   {
+      await CreateRedirectTableAsync("TestEntities_BulkUpdateRedirect", "OldName");
+
+      try
+      {
+         ActDbContext.Database.SetCommandTimeout(17);
+         var executedCommandCount = ExecutedCommands.Count;
+         var tableNameProvider = new RecordingTempTableNameProvider("TestEntities_BulkUpdateRedirect");
+         var options = new MySqlBulkUpdateOptions
+                       {
+                          TableNameProvider = IBulkOperationTableNameProvider.ForRootEntity("TestEntities_BulkUpdateRedirect"),
+                          TempTableOptions = { TableNameProvider = tableNameProvider },
+                          CommandTimeout = TimeSpan.FromSeconds(30)
+                       };
+
+         await SUT.Awaiting(sut => sut.BulkUpdateAsync([new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "UpdatedName" }], options))
+                  .Should().ThrowAsync<NotSupportedException>()
+                  .WithMessage("*'TestEntities_BulkUpdateRedirect'*TempTableOptions.TableNameProvider*");
+
+         ExecutedCommands.Should().HaveCount(executedCommandCount);
+         tableNameProvider.DisposedCount.Should().Be(1);
+         ActDbContext.Database.GetCommandTimeout().Should().Be(17);
+         (await LoadColumnAsync<string>("TestEntities_BulkUpdateRedirect", "Name")).Should().Equal("OldName");
+      }
+      finally
+      {
+         await DropTablesAsync("TestEntities_BulkUpdateRedirect");
+      }
+   }
+
+   [Fact]
+   public async Task Should_throw_if_the_default_staging_table_name_is_the_name_of_the_target_table()
+   {
+      // The default provider leases "<table of the entity>_<suffix>", and the first lease of the context has the suffix 1.
+      await CreateRedirectTableAsync("TestEntities_1", "OldName");
+
+      try
+      {
+         var options = new MySqlBulkUpdateOptions { TableNameProvider = IBulkOperationTableNameProvider.ForRootEntity("TestEntities_1") };
+
+         await SUT.Awaiting(sut => sut.BulkUpdateAsync([new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "UpdatedName" }], options))
+                  .Should().ThrowAsync<NotSupportedException>()
+                  .WithMessage("*'TestEntities_1'*TempTableOptions.TableNameProvider*");
+
+         (await LoadColumnAsync<string>("TestEntities_1", "Name")).Should().Equal("OldName");
+      }
+      finally
+      {
+         await DropTablesAsync("TestEntities_1");
+      }
+   }
+
+   [Fact]
+   public async Task Should_update_the_table_of_the_TableNameProvider_with_the_staging_table_of_the_TempTableOptions()
+   {
+      await CreateRedirectTableAsync("TestEntities_BulkUpdateRedirect", "OldName");
+
+      try
+      {
+         var tableNameProvider = new RecordingTempTableNameProvider("custom_update_staging");
+         var options = new MySqlBulkUpdateOptions
+                       {
+                          TableNameProvider = IBulkOperationTableNameProvider.ForRootEntity("TestEntities_BulkUpdateRedirect"),
+                          TempTableOptions = { TableNameProvider = tableNameProvider }
+                       };
+
+         var affectedRows = await SUT.BulkUpdateAsync([new TestEntity { Id = _TEST_ENTITY_ID, RequiredName = "RequiredName", Name = "UpdatedName" }], options);
+
+         affectedRows.Should().Be(1);
+         ExecutedCommands.Should().ContainSingle(command => command.StartsWith("CREATE TEMPORARY TABLE `custom_update_staging`", StringComparison.Ordinal)
+                                                            && command.EndsWith("FROM `TestEntities_BulkUpdateRedirect` LIMIT 0;", StringComparison.Ordinal));
+         tableNameProvider.DisposedCount.Should().Be(1);
+         (await LoadColumnAsync<string>("TestEntities_BulkUpdateRedirect", "Name")).Should().Equal("UpdatedName");
+         (await AssertDbContext.TestEntities.CountAsync()).Should().Be(0, "original table should be empty");
+      }
+      finally
+      {
+         await DropTablesAsync("TestEntities_BulkUpdateRedirect");
+      }
    }
 
    [Fact]
