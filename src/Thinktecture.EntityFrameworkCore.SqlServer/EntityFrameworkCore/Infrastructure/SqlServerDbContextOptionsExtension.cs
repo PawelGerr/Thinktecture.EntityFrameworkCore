@@ -163,6 +163,7 @@ public sealed class SqlServerDbContextOptionsExtension : DbContextOptionsExtensi
          services.TryAddScoped<ITempTableBulkInsertExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
          services.TryAddScoped<IBulkUpdateExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
          services.TryAddScoped<IBulkInsertOrUpdateExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
+         services.TryAddScoped<IBulkOperationOutputExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
          services.TryAddScoped<ITruncateTableExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
       }
 

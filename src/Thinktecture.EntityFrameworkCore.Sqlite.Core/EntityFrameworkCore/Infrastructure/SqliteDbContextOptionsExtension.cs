@@ -139,6 +139,7 @@ public sealed class SqliteDbContextOptionsExtension : DbContextOptionsExtensionB
          services.TryAddScoped<ITempTableBulkInsertExecutor>(provider => provider.GetRequiredService<SqliteBulkOperationExecutor>());
          services.TryAddScoped<IBulkUpdateExecutor>(provider => provider.GetRequiredService<SqliteBulkOperationExecutor>());
          services.TryAddScoped<IBulkInsertOrUpdateExecutor>(provider => provider.GetRequiredService<SqliteBulkOperationExecutor>());
+         services.TryAddScoped<IBulkOperationOutputExecutor>(provider => provider.GetRequiredService<SqliteBulkOperationExecutor>());
          services.TryAddScoped<ITruncateTableExecutor>(provider => provider.GetRequiredService<SqliteBulkOperationExecutor>());
       }
    }
