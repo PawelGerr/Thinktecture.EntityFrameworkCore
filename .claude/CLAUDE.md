@@ -234,6 +234,12 @@ private NpgsqlBulkOperationExecutor SUT => field ??= ActDbContext.GetService<Npg
 - `ArgumentNullException` (null params), `ArgumentException` (invalid values), `InvalidOperationException` (invalid state), `NotSupportedException`
 - Custom exceptions use `[CallerArgumentExpression]` where appropriate
 
+### Null-Forgiving Operator
+
+- The null-forgiving operator `!` is the last resort. Use it only when an invariant holds that the compiler cannot see and no other form expresses it.
+- Prefer, in this order: a `required` member instead of `= null!`, a non-nullable type or a pattern match, and `?? throw new InvalidOperationException(...)` with a message that names the broken assumption.
+- Every remaining `!` in `src/` has a comment that names the invariant. Tests may use `!` for values that the test arranged itself.
+
 ### Abstractions in Internal Code
 
 - Internal code paths receive the abstraction object (for example `IBulkOperationTableNameProvider`), never raw configuration values such as a table name and a schema. Overloads that take raw values exist only as public helpers that build the abstraction (for example `IBulkOperationTableNameProvider.ForRootEntity(tableName, schema)`).
