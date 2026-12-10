@@ -296,6 +296,8 @@ private NpgsqlBulkOperationExecutor SUT => field ??= ActDbContext.GetService<Npg
 | Truncate Table (dedicated) | Y | Y | Y | Y |
 | Migrations `IfExists`/`IfNotExists` | Y | Y | - | - |
 
+An analysis, a review or an answer that compares the behavior or the support of the providers covers all four providers of this matrix: SQL Server, PostgreSQL, MySQL and SQLite. A provider that does not support a feature gets an explicit statement and the reason.
+
 ## Common Pitfalls
 
 | Pitfall | Symptom | Fix |
