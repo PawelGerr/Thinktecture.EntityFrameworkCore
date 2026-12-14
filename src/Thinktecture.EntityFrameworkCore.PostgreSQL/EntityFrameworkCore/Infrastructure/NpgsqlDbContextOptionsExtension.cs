@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Internal;
 using Thinktecture.EntityFrameworkCore.BulkOperations;
+using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
 using Thinktecture.EntityFrameworkCore.Migrations;
 using Thinktecture.EntityFrameworkCore.Parameters;
 using Thinktecture.EntityFrameworkCore.Query;
@@ -144,12 +145,12 @@ public sealed class NpgsqlDbContextOptionsExtension : DbContextOptionsExtensionB
          services.AddTempTableSuffixComponents();
 
          AddEntityDataReader(services);
+         services.TryAddSingleton<BulkOperationOutputDelegateCache>();
          services.TryAddScoped<NpgsqlBulkOperationExecutor>();
          services.TryAddScoped<IBulkInsertExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<ITempTableBulkInsertExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<IBulkUpdateExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<IBulkInsertOrUpdateExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
-         services.TryAddScoped<IBulkOperationOutputExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<INpgsqlTruncateTableExecutor>(provider => provider.GetRequiredService<NpgsqlBulkOperationExecutor>());
          services.TryAddScoped<ITruncateTableExecutor>(provider => provider.GetRequiredService<INpgsqlTruncateTableExecutor>());
       }

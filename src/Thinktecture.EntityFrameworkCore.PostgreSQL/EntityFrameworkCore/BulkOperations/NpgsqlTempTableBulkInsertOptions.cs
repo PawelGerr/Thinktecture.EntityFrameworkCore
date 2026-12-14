@@ -42,6 +42,9 @@ public sealed class NpgsqlTempTableBulkInsertOptions : ITempTableBulkInsertOptio
    /// <inheritdoc cref="NpgsqlTempTableCreationOptions.SplitCollationComponents" />
    public bool SplitCollationComponents { get; set; } = true;
 
+   /// <inheritdoc cref="NpgsqlTempTableCreationOptions.AdditionalColumnDefinition" />
+   internal string? AdditionalColumnDefinition { get; set; }
+
    /// <summary>
    /// Advanced settings.
    /// </summary>
@@ -91,6 +94,7 @@ public sealed class NpgsqlTempTableBulkInsertOptions : ITempTableBulkInsertOptio
                 TableNameProvider = TableNameProvider,
                 PrimaryKeyCreation = PrimaryKeyCreation,
                 SplitCollationComponents = SplitCollationComponents,
+                AdditionalColumnDefinition = AdditionalColumnDefinition,
                 PropertiesToInclude = Advanced.UsePropertiesToInsertForTempTableCreation ? PropertiesToInsert : null
              };
    }

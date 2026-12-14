@@ -80,7 +80,7 @@ public sealed class SqlServerTempTableCreator : ISqlServerTempTableCreator
 
       try
       {
-         var sql = GetTempTableCreationSql(entityType, tableName, options);
+         var sql = options.AdditionalColumnDefinition is null ? GetTempTableCreationSql(entityType, tableName, options) : CreateTempTableSqlWithAdditionalColumn(entityType, tableName, options, options.AdditionalColumnDefinition);
 
          await _ctx.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -214,6 +214,36 @@ public sealed class SqlServerTempTableCreator : ISqlServerTempTableCreator
                                                   });
    }
 
+   // The method repeats the statements of CreateCachedStatement, because the temp tables without an additional column must keep their code path and their cache.
+   // The additional column follows the PRIMARY KEY clause if the temp table has one.
+   private string CreateTempTableSqlWithAdditionalColumn(IEntityType entityType, string tableName, SqlServerTempTableCreationOptions options, string additionalColumnDefinition)
+   {
+      var columnDefinitions = $"{GetColumnsDefinitions(new SqlServerTempTableCreatorCacheKey(options, entityType))},{Environment.NewLine}\t{additionalColumnDefinition}";
+      var escapedTableName = _sqlGenerationHelper.DelimitIdentifier(tableName);
+
+      if (!options.TruncateTableIfExists)
+      {
+         return $"""
+            CREATE TABLE {escapedTableName}
+            (
+            {columnDefinitions}
+            );
+            """;
+      }
+
+      return $"""
+         IF(OBJECT_ID('tempdb..{tableName}') IS NOT NULL)
+            TRUNCATE TABLE {escapedTableName};
+         ELSE
+         BEGIN
+         CREATE TABLE {escapedTableName}
+         (
+         {columnDefinitions}
+         );
+         END
+         """;
+   }
+
    private string GetColumnsDefinitions(SqlServerTempTableCreatorCacheKey options)
    {
       var sb = _stringBuilderPool.Get();
@@ -329,8 +359,13 @@ public sealed class SqlServerTempTableCreator : ISqlServerTempTableCreator
       return SqlServerValueGenerationStrategy.IdentityColumn.Equals(property.FindAnnotation(SqlServerAnnotationNames.ValueGenerationStrategy)?.Value);
    }
 
+   internal static bool IsStringColumnType(string columnType)
+   {
+      return _stringColumnTypes.Any(t => columnType.StartsWith(t, StringComparison.OrdinalIgnoreCase));
+   }
+
    // Collation is only available in the design-time model; a property of a complex type is found through its complex property chain.
-   private static IReadOnlyProperty GetDesignTimeProperty(IModel designTimeModel, IProperty property)
+   internal static IReadOnlyProperty GetDesignTimeProperty(IModel designTimeModel, IProperty property)
    {
       return GetDesignTimeType(designTimeModel, property.DeclaringType).GetProperty(property.Name);
    }

@@ -1,6 +1,5 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.Extensions.DependencyInjection;
 using Thinktecture.EntityFrameworkCore.BulkOperations;
 using Thinktecture.EntityFrameworkCore.Parameters;
 using Thinktecture.EntityFrameworkCore.TempTables;
@@ -201,22 +200,26 @@ public static class BulkOperationsDbContextExtensions
    }
 
    /// <summary>
-   /// Updates <paramref name="entities"/> that are in the table, the rest will be inserted, and returns the rows selected by <paramref name="output"/> (<c>RETURNING</c>).
+   /// Updates <paramref name="entities"/> that are in the table, the rest will be inserted, and returns the affected rows selected by <paramref name="output"/>.
    /// </summary>
+   /// <remarks>
+   /// A database provider can have further requirements, for example for the key of an upsert or for a table with triggers. The documentation of the provider describes them.
+   /// </remarks>
    /// <param name="ctx">Database context.</param>
    /// <param name="entities">Entities to insert or update.</param>
    /// <param name="options">Options.</param>
    /// <param name="output">
-   /// Selects the result, for example <c>row => new { row.Inserted.Id, row.Inserted.Name }</c>. <c>row.Inserted</c> is the row after the operation.
-   /// Only the properties that the expression reads are requested from the database.
+   /// Selects the result, for example <c>row => new { row.New.Id, row.New.Name }</c>. <c>row.New</c> is the row after the operation.
+   /// Only the properties that the expression reads and the properties that are bound to constructor parameters are requested from the database.
    /// </param>
    /// <param name="cancellationToken">Cancellation token.</param>
-   /// <returns>One result per inserted or updated row. The order is not defined, it is not the order of <paramref name="entities"/>.</returns>
+   /// <returns>One result per inserted or updated row. The order is not defined, it is not the order of <paramref name="entities"/>. Read <see cref="BulkOperationOutput{T}.RowNumber"/> to assign a result to its input entity.</returns>
    /// <typeparam name="T">Entity type.</typeparam>
    /// <typeparam name="TResult">Type of the result.</typeparam>
    /// <exception cref="ArgumentNullException"><paramref name="ctx"/>, <paramref name="entities"/>, <paramref name="options"/> or <paramref name="output"/> is <c>null</c>.</exception>
-   /// <exception cref="NotSupportedException">The database provider cannot return the rows of a bulk operation, or <paramref name="output"/> reads a member that is not a scalar property mapped to a column.</exception>
-   public static Task<List<TResult>> BulkInsertOrUpdateAsync<T, TResult>(
+   /// <exception cref="InvalidOperationException">Bulk operation support is not registered; a returned row of the whole entity has a discriminator value of no concrete type of the hierarchy and the entity type of <typeparamref name="T"/> is abstract; or, depending on the database provider, a returned row cannot be assigned to its input entity although <paramref name="output"/> uses <see cref="BulkOperationOutput{T}.RowNumber"/>. In the last two cases the exception is thrown after the write. Whether the rows stay written depends on the database provider and on the transaction.</exception>
+   /// <exception cref="NotSupportedException">The executor of the database provider cannot return the affected rows, <paramref name="output"/> reads a member that is not a mapped scalar property or uses a whole entity that has a complex property or an owned type in the same table, or <paramref name="output"/> uses <see cref="BulkOperationOutput{T}.RowNumber"/>, also through the row as a whole, and the position of the input entity cannot be returned. Depending on the database provider, this is the case if a property is mapped to a column with the reserved name <c>__ThinktectureRowNumber</c>, or if a key property of the upsert is nullable or is not inserted.</exception>
+   public static async Task<List<TResult>> BulkInsertOrUpdateAsync<T, TResult>(
       this DbContext ctx,
       IEnumerable<T> entities,
       IBulkInsertOrUpdateOptions options,
@@ -224,26 +227,33 @@ public static class BulkOperationsDbContextExtensions
       CancellationToken cancellationToken = default)
       where T : class
    {
-      return GetOutputExecutor(ctx).BulkInsertOrUpdateAsync(entities, options, output, cancellationToken);
+      ArgumentNullException.ThrowIfNull(ctx);
+
+      return await ctx.GetService<IBulkInsertOrUpdateExecutor>()
+                      .BulkInsertOrUpdateAsync(entities, options, output, cancellationToken).ConfigureAwait(false);
    }
 
    /// <summary>
-   /// Updates <paramref name="entities"/> that are in the table and returns the rows selected by <paramref name="output"/> (<c>RETURNING</c>).
+   /// Updates <paramref name="entities"/> that are in the table and returns the affected rows selected by <paramref name="output"/>.
    /// </summary>
+   /// <remarks>
+   /// A database provider can have further requirements, for example for a table with triggers. The documentation of the provider describes them.
+   /// </remarks>
    /// <param name="ctx">Database context.</param>
    /// <param name="entities">Entities to update.</param>
    /// <param name="options">Options.</param>
    /// <param name="output">
-   /// Selects the result, for example <c>row => new { row.Inserted.Id, row.Inserted.Name }</c>. <c>row.Inserted</c> is the row after the operation.
-   /// Only the properties that the expression reads are requested from the database.
+   /// Selects the result, for example <c>row => new { row.New.Id, row.New.Name }</c>. <c>row.New</c> is the row after the operation.
+   /// Only the properties that the expression reads and the properties that are bound to constructor parameters are requested from the database.
    /// </param>
    /// <param name="cancellationToken">Cancellation token.</param>
-   /// <returns>One result per updated row. The order is not defined, it is not the order of <paramref name="entities"/>.</returns>
+   /// <returns>One result per updated row. The order is not defined, it is not the order of <paramref name="entities"/>. Read <see cref="BulkOperationOutput{T}.RowNumber"/> to assign a result to its input entity.</returns>
    /// <typeparam name="T">Entity type.</typeparam>
    /// <typeparam name="TResult">Type of the result.</typeparam>
    /// <exception cref="ArgumentNullException"><paramref name="ctx"/>, <paramref name="entities"/>, <paramref name="options"/> or <paramref name="output"/> is <c>null</c>.</exception>
-   /// <exception cref="NotSupportedException">The database provider cannot return the rows of a bulk operation, or <paramref name="output"/> reads a member that is not a scalar property mapped to a column.</exception>
-   public static Task<List<TResult>> BulkUpdateAsync<T, TResult>(
+   /// <exception cref="InvalidOperationException">Bulk operation support is not registered, or a returned row of the whole entity has a discriminator value of no concrete type of the hierarchy and the entity type of <typeparamref name="T"/> is abstract. In the last case the exception is thrown after the write. Whether the rows stay written depends on the database provider and on the transaction.</exception>
+   /// <exception cref="NotSupportedException">The executor of the database provider cannot return the affected rows, <paramref name="output"/> reads a member that is not a mapped scalar property or uses a whole entity that has a complex property or an owned type in the same table, or <paramref name="output"/> uses <see cref="BulkOperationOutput{T}.RowNumber"/>, also through the row as a whole, and the position of the input entity cannot be returned. Depending on the database provider, this is the case if a property is mapped to a column with the reserved name <c>__ThinktectureRowNumber</c>.</exception>
+   public static async Task<List<TResult>> BulkUpdateAsync<T, TResult>(
       this DbContext ctx,
       IEnumerable<T> entities,
       IBulkUpdateOptions options,
@@ -251,16 +261,12 @@ public static class BulkOperationsDbContextExtensions
       CancellationToken cancellationToken = default)
       where T : class
    {
-      return GetOutputExecutor(ctx).BulkUpdateAsync(entities, options, output, cancellationToken);
-   }
-
-   private static IBulkOperationOutputExecutor GetOutputExecutor(DbContext ctx)
-   {
       ArgumentNullException.ThrowIfNull(ctx);
 
-      return ((IInfrastructure<IServiceProvider>)ctx).Instance.GetService<IBulkOperationOutputExecutor>()
-             ?? throw new NotSupportedException("The database provider of the context cannot return the rows of a bulk operation.");
+      return await ctx.GetService<IBulkUpdateExecutor>()
+                      .BulkUpdateAsync(entities, options, output, cancellationToken).ConfigureAwait(false);
    }
+
    /// <summary>
    /// Copies <paramref name="values"/> into a temp table and returns the query for accessing the inserted records.
    /// </summary>

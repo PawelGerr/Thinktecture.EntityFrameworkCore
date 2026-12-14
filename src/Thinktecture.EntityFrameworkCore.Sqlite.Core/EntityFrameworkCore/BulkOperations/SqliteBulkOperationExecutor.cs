@@ -23,7 +23,7 @@ namespace Thinktecture.EntityFrameworkCore.BulkOperations;
 [SuppressMessage("Usage", "EF1001:Internal EF Core API usage.")]
 public sealed partial class SqliteBulkOperationExecutor
    : IBulkInsertExecutor, ITempTableBulkInsertExecutor, IBulkUpdateExecutor,
-     IBulkInsertOrUpdateExecutor, ITruncateTableExecutor, IBulkOperationOutputExecutor
+     IBulkInsertOrUpdateExecutor, ITruncateTableExecutor
 {
    private readonly DbContext _ctx;
    private readonly IDiagnosticsLogger<SqliteDbLoggerCategory.BulkOperation> _logger;
@@ -146,29 +146,19 @@ public sealed partial class SqliteBulkOperationExecutor
       if (options is not SqliteBulkUpdateOptions sqliteOptions)
          sqliteOptions = new SqliteBulkUpdateOptions(options);
 
-      return await BulkUpdateAsync(entities, sqliteOptions, null, cancellationToken);
-   }
-
-   private async Task<int> BulkUpdateAsync<T>(
-      IEnumerable<T> entities,
-      SqliteBulkUpdateOptions sqliteOptions,
-      SqliteReturning? returning,
-      CancellationToken cancellationToken)
-      where T : class
-   {
       var entityType = _ctx.Model.GetEntityTypeOrTempTableEntityType<T>();
-      var propertiesToUpdate = sqliteOptions.PropertiesToUpdate.DeterminePropertiesForUpdate(entityType, null);
+      var propertiesToUpdate = options.PropertiesToUpdate.DeterminePropertiesForUpdate(entityType, null);
       var tableNameProvider = sqliteOptions.TableNameProvider;
       var tableName = tableNameProvider.GetValidTableName(entityType);
       var ctx = new BulkUpdateContext(_ctx,
                                       entityType,
                                       _ctx.GetService<IEntityDataReaderFactory>(),
                                       (SqliteConnection)_ctx.Database.GetDbConnection(),
-                                      sqliteOptions.KeyProperties.DetermineKeyProperties(entityType),
+                                      options.KeyProperties.DetermineKeyProperties(entityType),
                                       propertiesToUpdate,
                                       sqliteOptions.AutoIncrementBehavior);
 
-      return await ExecuteBulkOperationAsync(entities, tableName.Schema, tableName.Name, ctx, tableNameProvider, returning, cancellationToken);
+      return await ExecuteBulkOperationAsync(entities, tableName.Schema, tableName.Name, ctx, tableNameProvider, null, cancellationToken);
    }
 
    /// <inheritdoc />
@@ -184,16 +174,6 @@ public sealed partial class SqliteBulkOperationExecutor
       if (!(options is ISqliteBulkInsertOrUpdateOptions sqliteOptions))
          sqliteOptions = new SqliteBulkInsertOrUpdateOptions(options);
 
-      return await BulkInsertOrUpdateAsync(entities, sqliteOptions, null, cancellationToken);
-   }
-
-   private async Task<int> BulkInsertOrUpdateAsync<T>(
-      IEnumerable<T> entities,
-      ISqliteBulkInsertOrUpdateOptions sqliteOptions,
-      SqliteReturning? returning,
-      CancellationToken cancellationToken)
-      where T : class
-   {
       var entityType = _ctx.Model.GetEntityTypeOrTempTableEntityType<T>();
       var propertiesToInsert = sqliteOptions.PropertiesToInsert.DeterminePropertiesForInsert(entityType, null);
       var propertiesToUpdate = sqliteOptions.PropertiesToUpdate.DeterminePropertiesForUpdate(entityType, true);
@@ -208,7 +188,7 @@ public sealed partial class SqliteBulkOperationExecutor
                                               propertiesToUpdate,
                                               sqliteOptions.AutoIncrementBehavior);
 
-      return await ExecuteBulkOperationAsync(entities, tableName.Schema, tableName.Name, ctx, tableNameProvider, returning, cancellationToken);
+      return await ExecuteBulkOperationAsync(entities, tableName.Schema, tableName.Name, ctx, tableNameProvider, null, cancellationToken);
    }
 
    private async Task<int> ExecuteBulkOperationAsync<T>(

@@ -116,8 +116,7 @@ public sealed partial class SqlServerBulkOperationExecutor
       IBulkOperationTableNameProvider tableNameProvider,
       SqlServerBulkInsertOptions options,
       ISqlServerBulkOperationContextFactory bulkOperationContextFactory,
-      CancellationToken cancellationToken = default,
-      string? rowNumberColumnName = null)
+      CancellationToken cancellationToken = default)
    {
       ArgumentNullException.ThrowIfNull(entitiesOrValues);
 
@@ -127,7 +126,7 @@ public sealed partial class SqlServerBulkOperationExecutor
       var tableName = tableNameProvider.GetValidTableName(entityType);
       var ctx = bulkOperationContextFactory.CreateForBulkInsert(_ctx, entityType, options, properties);
 
-      return await BulkInsertAsync(entitiesOrValues, tableName.Schema, tableName.Name, ctx, tableNameProvider, cancellationToken, rowNumberColumnName);
+      return await BulkInsertAsync(entitiesOrValues, tableName.Schema, tableName.Name, ctx, tableNameProvider, cancellationToken);
    }
 
    private async Task<int> BulkInsertAsync<T>(
@@ -136,12 +135,9 @@ public sealed partial class SqlServerBulkOperationExecutor
       string tableName,
       ISqlServerBulkOperationContext ctx,
       IBulkOperationTableNameProvider tableNameProvider,
-      CancellationToken cancellationToken,
-      string? rowNumberColumnName = null)
+      CancellationToken cancellationToken)
    {
-      using IEntityDataReader<T> reader = rowNumberColumnName is { Length: > 0 }
-                                             ? new BulkOperationRowNumberDataReader<T>(ctx.CreateReader(entitiesOrValues), rowNumberColumnName)
-                                             : ctx.CreateReader(entitiesOrValues);
+      using var reader = ctx.CreateReader(entitiesOrValues);
       using var bulkCopy = CreateSqlBulkCopy(ctx.Connection, ctx.Transaction, schema, tableName, ctx.Options);
 
       var columns = SetColumnMappings(bulkCopy, reader);
@@ -220,22 +216,6 @@ public sealed partial class SqlServerBulkOperationExecutor
             columnsSb.Append(columnName).Append(' ').Append(property.Property.GetColumnType(storeObject.Value));
          }
 
-         if (reader is IBulkOperationRowNumberDataReader rowNumberReader)
-         {
-            foreach (var property in reader.Properties)
-            {
-               if (String.Equals(property.GetColumnName(property.GetStoreObject()), rowNumberReader.ColumnName, StringComparison.OrdinalIgnoreCase))
-                  throw new InvalidOperationException($"The row-number column '{rowNumberReader.ColumnName}' conflicts with an entity column. Configure 'TempTableOptions.RowNumberColumnName' with a different name.");
-            }
-
-            bulkCopy.ColumnMappings.Add(new SqlBulkCopyColumnMapping(reader.Properties.Count, rowNumberReader.ColumnName));
-
-            if (columnsSb.Length > 0)
-               columnsSb.Append(", ");
-
-            columnsSb.Append(rowNumberReader.ColumnName).Append(" int");
-         }
-
          return columnsSb.ToString();
       }
       finally
@@ -312,11 +292,10 @@ public sealed partial class SqlServerBulkOperationExecutor
 
    private async Task<ITempTableQuery<T>> BulkInsertIntoTempTableAsync<T, TEntity>(
       IEnumerable<T> entitiesOrValues,
-      SqlServerTempTableBulkOperationOptions options,
+      SqlServerTempTableBulkInsertOptions options,
       ISqlServerBulkOperationContextFactory bulkOperationContextFactory,
       Func<IQueryable<TEntity>, IQueryable<T>> projection,
-      CancellationToken cancellationToken,
-      string? rowNumberColumnName = null)
+      CancellationToken cancellationToken)
       where TEntity : class
    {
       var type = typeof(TEntity);
@@ -334,12 +313,9 @@ public sealed partial class SqlServerBulkOperationExecutor
 
       try
       {
-         if (rowNumberColumnName is { Length: > 0 })
-            await AddRowNumberColumnAsync(tempTableReference.Name, rowNumberColumnName, cancellationToken);
-
          var bulkInsertOptions = options.GetBulkInsertOptions();
          // The user options may carry a TableNameProvider. It is never applied to the temp table.
-         var numberOfInsertedRows = await BulkInsertAsync(entityType, entitiesOrValues, IBulkOperationTableNameProvider.ForRootEntity(tempTableReference.Name), bulkInsertOptions, bulkOperationContextFactory, cancellationToken, rowNumberColumnName).ConfigureAwait(false);
+         var numberOfInsertedRows = await BulkInsertAsync(entityType, entitiesOrValues, IBulkOperationTableNameProvider.ForRootEntity(tempTableReference.Name), bulkInsertOptions, bulkOperationContextFactory, cancellationToken).ConfigureAwait(false);
 
          if (options.MomentOfPrimaryKeyCreation == MomentOfSqlServerPrimaryKeyCreation.AfterBulkInsert)
          {
@@ -368,17 +344,6 @@ public sealed partial class SqlServerBulkOperationExecutor
          await tempTableReference.DisposeAsync().ConfigureAwait(false);
          throw;
       }
-   }
-
-   private Task AddRowNumberColumnAsync(string tableName, string rowNumberColumnName, CancellationToken cancellationToken)
-   {
-      var tableIdentifier = _sqlGenerationHelper.DelimitIdentifier(tableName);
-      var tableNameLiteral = tableName.Replace("'", "''", StringComparison.Ordinal);
-      var columnNameLiteral = rowNumberColumnName.Replace("'", "''", StringComparison.Ordinal);
-      var columnIdentifier = _sqlGenerationHelper.DelimitIdentifier(rowNumberColumnName);
-      var sql = $"IF COL_LENGTH('tempdb..{tableNameLiteral}', '{columnNameLiteral}') IS NULL ALTER TABLE {tableIdentifier} ADD {columnIdentifier} int NULL;";
-
-      return BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, sql, cancellationToken);
    }
 
    /// <inheritdoc />
@@ -508,20 +473,10 @@ public sealed partial class SqlServerBulkOperationExecutor
       if (options is not SqlServerBulkUpdateOptions sqlServerOptions)
          sqlServerOptions = new SqlServerBulkUpdateOptions(options);
 
-      return await BulkUpdateAsync(entities, sqlServerOptions, null, ExecuteMergeAsync, cancellationToken);
+      return await BulkUpdateAsync(entities, sqlServerOptions, cancellationToken);
    }
 
-   private Task<int> ExecuteMergeAsync(string mergeStatement, CancellationToken cancellationToken)
-   {
-      return BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, mergeStatement, cancellationToken);
-   }
-
-   private async Task<TResult> BulkUpdateAsync<T, TResult>(
-      IEnumerable<T> entities,
-      SqlServerBulkUpdateOptions options,
-      SqlServerMergeOutputSql? output,
-      Func<string, CancellationToken, Task<TResult>> executeMergeAsync,
-      CancellationToken cancellationToken)
+   private async Task<int> BulkUpdateAsync<T>(IEnumerable<T> entities, SqlServerBulkUpdateOptions options, CancellationToken cancellationToken)
       where T : class
    {
       var entityType = _ctx.Model.GetEntityTypeOrTempTableEntityType<T>();
@@ -533,11 +488,11 @@ public sealed partial class SqlServerBulkOperationExecutor
       var tableName = options.TableNameProvider.GetValidTableName(entityType);
 
       var tempTableOptions = options.GetTempTableBulkInsertOptions();
-      await using var tempTable = await BulkInsertIntoTempTableAsync<T, T>(entities, tempTableOptions, SqlServerBulkOperationContextFactoryForEntities.Instance, static query => query, cancellationToken, output?.RowNumberColumnName);
+      await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
-      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, null, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), output);
+      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, null, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), null);
 
-      return await executeMergeAsync(mergeStatement, cancellationToken);
+      return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, mergeStatement, cancellationToken);
    }
 
    /// <inheritdoc />
@@ -553,15 +508,10 @@ public sealed partial class SqlServerBulkOperationExecutor
       if (options is not SqlServerBulkInsertOrUpdateOptions sqlServerOptions)
          sqlServerOptions = new SqlServerBulkInsertOrUpdateOptions(options);
 
-      return await BulkInsertOrUpdateAsync(entities, sqlServerOptions, null, ExecuteMergeAsync, cancellationToken);
+      return await BulkInsertOrUpdateAsync(entities, sqlServerOptions, cancellationToken);
    }
 
-   private async Task<TResult> BulkInsertOrUpdateAsync<T, TResult>(
-      IEnumerable<T> entities,
-      SqlServerBulkInsertOrUpdateOptions options,
-      SqlServerMergeOutputSql? output,
-      Func<string, CancellationToken, Task<TResult>> executeMergeAsync,
-      CancellationToken cancellationToken)
+   private async Task<int> BulkInsertOrUpdateAsync<T>(IEnumerable<T> entities, SqlServerBulkInsertOrUpdateOptions options, CancellationToken cancellationToken)
       where T : class
    {
       var entityType = _ctx.Model.GetEntityTypeOrTempTableEntityType<T>();
@@ -574,11 +524,11 @@ public sealed partial class SqlServerBulkOperationExecutor
       var tableName = options.TableNameProvider.GetValidTableName(entityType);
 
       var tempTableOptions = options.GetTempTableBulkInsertOptions();
-      await using var tempTable = await BulkInsertIntoTempTableAsync<T, T>(entities, tempTableOptions, SqlServerBulkOperationContextFactoryForEntities.Instance, static query => query, cancellationToken, output?.RowNumberColumnName);
+      await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
-      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, propertiesForInsert, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), output);
+      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, propertiesForInsert, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), null);
 
-      return await executeMergeAsync(mergeStatement, cancellationToken);
+      return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, mergeStatement, cancellationToken);
    }
 
    private string CreateMergeCommand<T>(
@@ -600,7 +550,7 @@ public sealed partial class SqlServerBulkOperationExecutor
          var storeObject = StoreObjectIdentifier.Create(entityType, StoreObjectType.Table)
                            ?? throw new Exception($"Could not create StoreObjectIdentifier for table '{entityType.Name}'.");
 
-         if (output is not null && output.Declaration.Length != 0)
+         if (output is not null)
             sb.AppendLine(output.Declaration);
 
          sb.Append("MERGE INTO ")
@@ -714,7 +664,7 @@ public sealed partial class SqlServerBulkOperationExecutor
 
          sb.Append(_sqlGenerationHelper.StatementTerminator);
 
-         if (output is not null && output.Select.Length != 0)
+         if (output is not null)
             sb.AppendLine().Append(output.Select);
 
          return sb.ToString();

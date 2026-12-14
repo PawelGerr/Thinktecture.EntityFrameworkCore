@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
 
 namespace Thinktecture.EntityFrameworkCore.BulkOperations;
@@ -13,6 +14,7 @@ internal abstract class SqliteReturning
    public abstract void Read(DbDataReader reader, int rowNumber);
 }
 
+[SuppressMessage("Usage", "EF1001", MessageId = "Internal EF Core API usage.")]
 internal sealed class SqliteReturning<T, TResult> : SqliteReturning
    where T : class
 {

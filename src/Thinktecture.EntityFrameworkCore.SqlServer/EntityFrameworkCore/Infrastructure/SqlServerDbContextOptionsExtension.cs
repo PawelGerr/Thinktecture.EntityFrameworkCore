@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.SqlServer.Query.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Thinktecture.EntityFrameworkCore.BulkOperations;
+using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
 using Thinktecture.EntityFrameworkCore.Migrations;
 using Thinktecture.EntityFrameworkCore.Parameters;
 using Thinktecture.EntityFrameworkCore.Query;
@@ -158,12 +159,12 @@ public sealed class SqlServerDbContextOptionsExtension : DbContextOptionsExtensi
          services.AddTempTableSuffixComponents();
 
          AddEntityDataReader(services);
+         services.TryAddSingleton<BulkOperationOutputDelegateCache>();
          services.TryAddScoped<SqlServerBulkOperationExecutor>();
          services.TryAddScoped<IBulkInsertExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
          services.TryAddScoped<ITempTableBulkInsertExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
          services.TryAddScoped<IBulkUpdateExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
          services.TryAddScoped<IBulkInsertOrUpdateExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
-         services.TryAddScoped<IBulkOperationOutputExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
          services.TryAddScoped<ITruncateTableExecutor>(provider => provider.GetRequiredService<SqlServerBulkOperationExecutor>());
       }
 

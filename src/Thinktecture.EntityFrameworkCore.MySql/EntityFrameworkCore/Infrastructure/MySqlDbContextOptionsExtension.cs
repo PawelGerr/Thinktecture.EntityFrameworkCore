@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microting.EntityFrameworkCore.MySql.Infrastructure.Internal;
 using Microting.EntityFrameworkCore.MySql.Query.Internal;
 using Thinktecture.EntityFrameworkCore.BulkOperations;
+using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
 using Thinktecture.EntityFrameworkCore.Parameters;
 using Thinktecture.EntityFrameworkCore.TempTables;
 using Microting.EntityFrameworkCore.MySql.Query.ExpressionVisitors.Internal;
@@ -145,6 +146,7 @@ public sealed class MySqlDbContextOptionsExtension : DbContextOptionsExtensionBa
          services.Add<IConventionSetPlugin, BulkOperationConventionSetPlugin>(GetLifetime<IConventionSetPlugin>());
 
          AddEntityDataReader(services);
+         services.TryAddSingleton<BulkOperationOutputDelegateCache>();
          services.TryAddScoped<MySqlBulkOperationExecutor>();
          services.TryAddScoped<IBulkInsertExecutor>(provider => provider.GetRequiredService<MySqlBulkOperationExecutor>());
          services.TryAddScoped<ITempTableBulkInsertExecutor>(provider => provider.GetRequiredService<MySqlBulkOperationExecutor>());

@@ -1,4 +1,3 @@
-using Thinktecture.EntityFrameworkCore.Data;
 using Thinktecture.EntityFrameworkCore.TempTables;
 
 namespace Thinktecture.EntityFrameworkCore.BulkOperations;
@@ -8,8 +7,6 @@ namespace Thinktecture.EntityFrameworkCore.BulkOperations;
 /// </summary>
 public class NpgsqlBulkOperationTempTableOptions
 {
-   private string _rowNumberColumnName = IBulkOperationRowNumberDataReader.DefaultColumnName;
-
    internal NpgsqlBulkOperationTempTableOptions(NpgsqlBulkOperationTempTableOptions? options = null)
    {
       if (options is null)
@@ -28,7 +25,6 @@ public class NpgsqlBulkOperationTempTableOptions
          CommandTimeout = options.CommandTimeout;
          Freeze = options.Freeze;
          SplitCollationComponents = options.SplitCollationComponents;
-         RowNumberColumnName = options.RowNumberColumnName;
       }
    }
 
@@ -79,20 +75,6 @@ public class NpgsqlBulkOperationTempTableOptions
 
    /// <inheritdoc cref="NpgsqlTempTableCreationOptions.SplitCollationComponents" />
    public bool SplitCollationComponents { get; set; } = true;
-
-   /// <summary>
-   /// Name of the internal column that carries the zero-based input row number when the output projection selects it.
-   /// Default is <c>__ThinktectureRowNumber</c>.
-   /// </summary>
-   public string RowNumberColumnName
-   {
-      get => _rowNumberColumnName;
-      set
-      {
-         ArgumentException.ThrowIfNullOrWhiteSpace(value);
-         _rowNumberColumnName = value;
-      }
-   }
 
    internal void Populate(NpgsqlTempTableBulkInsertOptions options)
    {
