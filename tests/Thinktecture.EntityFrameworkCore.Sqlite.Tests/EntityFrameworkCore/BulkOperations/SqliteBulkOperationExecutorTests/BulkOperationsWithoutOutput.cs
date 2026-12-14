@@ -1,0 +1,58 @@
+using Thinktecture.TestDatabaseContext;
+
+namespace Thinktecture.EntityFrameworkCore.BulkOperations.SqliteBulkOperationExecutorTests;
+
+// These tests guard the overloads that return the number of affected rows. These overloads must execute the same statements as before the output overloads existed.
+public class BulkOperationsWithoutOutput : IntegrationTestsBase
+{
+   private static readonly Guid _EXISTING_ID = new("6C1F2A55-3E0B-4D8F-9A61-0F4B7C2D9E13");
+   private static readonly Guid _NEW_ID = new("A7D3E8B1-5C42-4F96-8E0A-2B6D1F9C4A70");
+
+   private readonly BulkStatementCapture _capture = new();
+
+   public BulkOperationsWithoutOutput(ITestOutputHelper testOutputHelper, DbContextProviderFactoryFixture fixture)
+      : base(testOutputHelper, fixture)
+   {
+      LoggerFactory.AddProvider(_capture);
+   }
+
+   [Fact]
+   public async Task Should_execute_one_statement_without_RETURNING_When_BulkUpdateAsync_returns_the_row_count()
+   {
+      var entity = await ArrangeExistingEntityAsync();
+
+      var affectedRows = 0;
+      var statements = await ExecuteAndCaptureAsync(async () => affectedRows = await ActDbContext.BulkUpdateAsync(new[] { entity }, new SqliteBulkUpdateOptions()));
+
+      affectedRows.Should().Be(1);
+      statements.Should().ContainSingle().Which.Should().NotContain("RETURNING");
+   }
+
+   [Fact]
+   public async Task Should_execute_one_statement_without_RETURNING_When_BulkInsertOrUpdateAsync_returns_the_row_count()
+   {
+      var entity = await ArrangeExistingEntityAsync();
+      var newEntity = new TestEntity { Id = _NEW_ID, RequiredName = "Inserted", Count = 3 };
+
+      var affectedRows = 0;
+      var statements = await ExecuteAndCaptureAsync(async () => affectedRows = await ActDbContext.BulkInsertOrUpdateAsync(new[] { entity, newEntity }, new SqliteBulkInsertOrUpdateOptions()));
+
+      affectedRows.Should().Be(2);
+      statements.Should().ContainSingle().Which.Should().NotContain("RETURNING");
+   }
+
+   private async Task<TestEntity> ArrangeExistingEntityAsync()
+   {
+      ArrangeDbContext.Add(new TestEntity { Id = _EXISTING_ID, RequiredName = "Old", Count = 1 });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      return new TestEntity { Id = _EXISTING_ID, RequiredName = "New", Count = 2 };
+   }
+
+   private async Task<IReadOnlyList<string>> ExecuteAndCaptureAsync(Func<Task> act)
+   {
+      await act();
+
+      return _capture.Statements;
+   }
+}

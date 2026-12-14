@@ -20,7 +20,7 @@ namespace Thinktecture.EntityFrameworkCore.BulkOperations;
 /// Executes bulk operations for MySQL.
 /// </summary>
 [SuppressMessage("Usage", "EF1001", MessageId = "Internal EF Core API usage.")]
-public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTableBulkInsertExecutor, IBulkUpdateExecutor, IBulkInsertOrUpdateExecutor, ITruncateTableExecutor
+public sealed partial class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTableBulkInsertExecutor, IBulkUpdateExecutor, IBulkInsertOrUpdateExecutor, ITruncateTableExecutor
 {
    // With "sql_safe_updates" MySQL rejects the UPDATE and DELETE of the staging statements (error 1175), because the optimizer may scan a small table completely.
    // The join with the staging table limits the affected rows, so the setting is switched off for these statements only.
@@ -278,7 +278,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
 
       return await ExecuteInTransactionAsync(token => ExecuteWithStagingTableAsync(staging,
                                                                                    entities,
-                                                                                   (stagingTable, innerToken) => UpsertFromStagingTableAsync(staging, stagingTable, propertiesToInsert, propertiesToSet, innerToken),
+                                                                                   (stagingTable, innerToken) => UpsertFromStagingTableAsync(staging, stagingTable, propertiesToInsert, propertiesToSet, null, innerToken),
                                                                                    token),
                                              cancellationToken).ConfigureAwait(false);
    }
@@ -1039,11 +1039,16 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       string stagingTable,
       IReadOnlyList<PropertyWithNavigations> propertiesToInsert,
       IReadOnlyList<PropertyWithNavigations> propertiesToSet,
+      Func<CancellationToken, Task>? readRowsAsync,
       CancellationToken cancellationToken)
    {
       var updatedRows = propertiesToSet.Count == 0
                            ? 0
                            : await ExecuteSqlAsync(CreateUpdateStatement(staging.Target, stagingTable, propertiesToSet, staging.Keys), cancellationToken).ConfigureAwait(false);
+
+      // Before the DELETE, the staging rows that match a target row find the updated rows.
+      if (readRowsAsync is not null && propertiesToSet.Count != 0)
+         await readRowsAsync(cancellationToken).ConfigureAwait(false);
 
       // The rows that match a target row are removed, so the remaining rows are the new ones.
       var deleteStatement = new StringBuilder("DELETE ").Append(_SAFE_UPDATES_OFF_HINT).Append(" s FROM ");
@@ -1068,6 +1073,10 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
                      .Append(_sqlGenerationHelper.DelimitIdentifier(staging.OrderColumn))
                      .Append(';');
       var insertedRows = await ExecuteSqlAsync(insertStatement.ToString(), cancellationToken).ConfigureAwait(false);
+
+      // After the DELETE, the remaining staging rows find the inserted rows.
+      if (readRowsAsync is not null)
+         await readRowsAsync(cancellationToken).ConfigureAwait(false);
 
       return updatedRows + insertedRows;
    }

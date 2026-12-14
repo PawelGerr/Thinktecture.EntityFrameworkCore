@@ -14,6 +14,12 @@ public class NpgsqlTempTableCreationOptions : TempTableCreationOptions
    public bool SplitCollationComponents { get; set; } = true;
 
    /// <summary>
+   /// The definition of a column that the temp table gets in addition to the columns of the entity.
+   /// The copy constructor does not copy the value, because only the bulk operation that reads the column sets it.
+   /// </summary>
+   internal string? AdditionalColumnDefinition { get; set; }
+
+   /// <summary>
    /// Initializes new instance of <see cref="NpgsqlTempTableCreationOptions"/>.
    /// </summary>
    public NpgsqlTempTableCreationOptions(ITempTableCreationOptions? optionsToInitializeFrom = null)

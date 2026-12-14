@@ -1,0 +1,221 @@
+using System.Data.Common;
+using System.Linq.Expressions;
+using System.Text;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
+using Thinktecture.EntityFrameworkCore.Data;
+using Thinktecture.Internal;
+
+namespace Thinktecture.EntityFrameworkCore.BulkOperations;
+
+public sealed partial class MySqlBulkOperationExecutor
+{
+   /// <inheritdoc />
+   public async Task<List<TResult>> BulkUpdateAsync<T, TResult>(
+      IEnumerable<T> entities,
+      IBulkUpdateOptions options,
+      Expression<Func<BulkOperationOutput<T>, TResult>> output,
+      CancellationToken cancellationToken = default)
+      where T : class
+   {
+      ArgumentNullException.ThrowIfNull(entities);
+      ArgumentNullException.ThrowIfNull(options);
+      ArgumentNullException.ThrowIfNull(output);
+
+      var mySqlOptions = options as MySqlBulkUpdateOptions ?? new MySqlBulkUpdateOptions(options);
+      var entityType = _context.Model.GetEntityTypeOrTempTableEntityType<T>();
+
+      // Resolved first: a temp table entity without a table name is reported as such, not as a missing key.
+      var table = GetTableName(mySqlOptions.TableNameProvider, entityType);
+      var propertiesToUpdate = mySqlOptions.PropertiesToUpdate.DeterminePropertiesForUpdate(entityType, null);
+      var keyProperties = mySqlOptions.KeyProperties.DetermineKeyProperties(entityType);
+
+      propertiesToUpdate.EnsureNoSeparateOwnedTypesInsideCollectionOwnedType();
+      EnsureNoOwnedTypes(entityType, propertiesToUpdate);
+
+      var propertiesToSet = propertiesToUpdate.Where(property => !keyProperties.Contains(property.Property)).ToList();
+
+      if (propertiesToSet.Count == 0)
+         throw new ArgumentException("The number of properties to update cannot be 0.");
+
+      var keys = ToPropertiesWithNavigations(keyProperties);
+      var stagingProperties = keys.Concat(propertiesToSet).ToList();
+      var staging = new StagingTable(entityType, table, keys, stagingProperties, mySqlOptions.MaxParametersPerStatement, mySqlOptions.CommandTimeout, mySqlOptions.TempTableOptions.TableNameProvider, false);
+      var projection = BulkOperationReturningProjection<T, TResult>.Create(_context, entityType, output, _context.GetService<BulkOperationOutputDelegateCache>());
+      List<TResult> results = [];
+
+      await ExecuteInTransactionAsync(token => ExecuteWithStagingTableAsync(staging,
+                                                                            entities,
+                                                                            async (stagingTable, innerToken) =>
+                                                                            {
+                                                                               var ordinals = projection.UsesRowNumber ? await ReadStagingOrdinalsAsync(stagingTable, staging.OrderColumn, innerToken).ConfigureAwait(false) : null;
+                                                                               Func<DbDataReader, CancellationToken, Task<List<TResult>>> readAsync = ordinals is null
+                                                                                                                                                         ? projection.ReadAllAsync
+                                                                                                                                                         : (reader, readToken) => ReadRowsWithPositionAsync(reader, ordinals, projection, readToken);
+                                                                               var updatedRows = await ExecuteSqlAsync(CreateUpdateStatement(table, stagingTable, propertiesToSet, keys), innerToken).ConfigureAwait(false);
+                                                                               results = await BulkOperationsSqlExecutor.ExecuteReaderAsync(_context.Database,
+                                                                                                                                            CreateSelectStatement(table, stagingTable, projection.ColumnNames, keys, ordinals is null ? null : staging.OrderColumn),
+                                                                                                                                            readAsync,
+                                                                                                                                            innerToken).ConfigureAwait(false);
+                                                                               return updatedRows;
+                                                                            },
+                                                                            token),
+                                      cancellationToken).ConfigureAwait(false);
+
+      return results;
+   }
+
+   /// <inheritdoc />
+   /// <exception cref="NotSupportedException">A key column is generated by the database (AUTO_INCREMENT) or is not inserted, so the inserted rows cannot be found again; <paramref name="output"/> uses <see cref="BulkOperationOutput{T}.RowNumber"/>, also through the row as a whole, and a key property is nullable; or <paramref name="output"/> reads a member that is not a scalar property mapped to a column, or uses a whole entity that has a complex property or an owned type in the same table.</exception>
+   public async Task<List<TResult>> BulkInsertOrUpdateAsync<T, TResult>(
+      IEnumerable<T> entities,
+      IBulkInsertOrUpdateOptions options,
+      Expression<Func<BulkOperationOutput<T>, TResult>> output,
+      CancellationToken cancellationToken = default)
+      where T : class
+   {
+      ArgumentNullException.ThrowIfNull(entities);
+      ArgumentNullException.ThrowIfNull(options);
+      ArgumentNullException.ThrowIfNull(output);
+
+      var mySqlOptions = options as MySqlBulkInsertOrUpdateOptions ?? new MySqlBulkInsertOrUpdateOptions(options);
+      var entityType = _context.Model.GetEntityTypeOrTempTableEntityType<T>();
+
+      // Resolved first: a temp table entity without a table name is reported as such, not as a missing key.
+      var table = GetTableName(mySqlOptions.TableNameProvider, entityType);
+      var propertiesToInsert = mySqlOptions.PropertiesToInsert.DeterminePropertiesForInsert(entityType, true);
+      var propertiesToUpdate = mySqlOptions.PropertiesToUpdate.DeterminePropertiesForUpdate(entityType, true);
+      var keyProperties = mySqlOptions.KeyProperties.DetermineKeyProperties(entityType);
+
+      EnsureNoOwnedTypes(entityType, [.. propertiesToInsert, .. propertiesToUpdate]);
+
+      if (propertiesToInsert.Count == 0)
+         throw new ArgumentException("The number of properties to insert cannot be 0.");
+
+      // The primary key is never rewritten by default, even if other properties are used as the upsert key.
+      IReadOnlyList<IProperty> primaryKeyProperties = mySqlOptions.PropertiesToUpdate is null
+                                                         ? entityType.FindPrimaryKey()?.Properties ?? []
+                                                         : [];
+      var propertiesToSet = propertiesToUpdate.Where(property => !keyProperties.Contains(property.Property) && !primaryKeyProperties.Contains(property.Property)).ToList();
+      var keys = ToPropertiesWithNavigations(keyProperties);
+      var stagingProperties = keys.Concat(propertiesToInsert).Concat(propertiesToSet).Distinct().ToList();
+      var staging = new StagingTable(entityType, table, keys, stagingProperties, mySqlOptions.MaxParametersPerStatement, mySqlOptions.CommandTimeout, mySqlOptions.TempTableOptions.TableNameProvider, true);
+
+      // The select after the INSERT finds the inserted rows by the staged key, so the key must be inserted as it was staged.
+      foreach (var key in staging.Keys)
+      {
+         if (IsStoreGeneratedKey(key) || !propertiesToInsert.Contains(key))
+            throw new NotSupportedException($"MySQL cannot return the rows of an upsert whose key column '{entityType.ShortName()}.{key.Property.Name}' is generated by the database (AUTO_INCREMENT) or is not inserted, because the inserted rows cannot be found again by the staged key. Call 'BulkInsertOrUpdateAsync' without 'output', or match on another key with 'KeyProperties' that the upsert inserts and that the database does not generate.");
+      }
+
+      var projection = BulkOperationReturningProjection<T, TResult>.Create(_context, entityType, output, _context.GetService<BulkOperationOutputDelegateCache>());
+
+      if (projection.UsesRowNumber)
+         BulkOperationOutputRowNumber.EnsureNoNullableUpsertKey(entityType, keyProperties);
+
+      List<TResult> results = [];
+
+      await ExecuteInTransactionAsync(token => ExecuteWithStagingTableAsync(staging,
+                                                                            entities,
+                                                                            async (stagingTable, innerToken) =>
+                                                                            {
+                                                                               // Read before the DELETE removes the staging rows of the updated rows.
+                                                                               var ordinals = projection.UsesRowNumber ? await ReadStagingOrdinalsAsync(stagingTable, staging.OrderColumn, innerToken).ConfigureAwait(false) : null;
+                                                                               Func<DbDataReader, CancellationToken, Task<List<TResult>>> readAsync = ordinals is null
+                                                                                                                                                         ? projection.ReadAllAsync
+                                                                                                                                                         : (reader, readToken) => ReadRowsWithPositionAsync(reader, ordinals, projection, readToken);
+                                                                               var selectStatement = CreateSelectStatement(table, stagingTable, projection.ColumnNames, keys, ordinals is null ? null : staging.OrderColumn);
+
+                                                                               return await UpsertFromStagingTableAsync(staging,
+                                                                                                                        stagingTable,
+                                                                                                                        propertiesToInsert,
+                                                                                                                        propertiesToSet,
+                                                                                                                        async readToken => results.AddRange(await BulkOperationsSqlExecutor.ExecuteReaderAsync(_context.Database, selectStatement, readAsync, readToken).ConfigureAwait(false)),
+                                                                                                                        innerToken).ConfigureAwait(false);
+                                                                            },
+                                                                            token),
+                                      cancellationToken).ConfigureAwait(false);
+
+      return results;
+   }
+
+   // A locking read returns the latest committed version of the rows, which the UPDATE or the INSERT of the operation already locked.
+   // Without an order column, EXISTS returns every target row once, also when several staging rows match it.
+   // With an order column, the JOIN returns one row per matching staging row, with the order value as the last column. It is used only for the position of the input entity.
+   // MySQL allows one reference to a temporary table per statement (error 1137).
+   private string CreateSelectStatement(
+      BulkOperationTableName table,
+      string stagingTable,
+      IReadOnlyList<string> columnNames,
+      IReadOnlyList<PropertyWithNavigations> keys,
+      string? orderColumn)
+   {
+      var statement = new StringBuilder("SELECT ");
+      statement.AppendJoin(", ", columnNames.Select(column => $"d.{_sqlGenerationHelper.DelimitIdentifier(column)}"));
+
+      if (orderColumn is not null)
+         statement.Append(", s.").Append(_sqlGenerationHelper.DelimitIdentifier(orderColumn));
+
+      statement.Append(" FROM ")
+               .Append(_sqlGenerationHelper.DelimitIdentifier(table.Name, table.Schema))
+               .Append(orderColumn is null ? " AS d WHERE EXISTS (SELECT 1 FROM " : " AS d INNER JOIN ")
+               .Append(_sqlGenerationHelper.DelimitIdentifier(stagingTable))
+               .Append(orderColumn is null ? " AS s WHERE " : " AS s ON ");
+      AppendKeyCondition(statement, keys).Append(orderColumn is null ? ") FOR SHARE OF d;" : " FOR SHARE OF d;");
+
+      return statement.ToString();
+   }
+
+   // The order values rise in input order, so the rank of a value is the position of the input entity.
+   // The values themselves are not a position, because they depend on "auto_increment_increment" and "auto_increment_offset" and can have gaps.
+   private Task<List<long>> ReadStagingOrdinalsAsync(string stagingTable, string orderColumn, CancellationToken cancellationToken)
+   {
+      var column = _sqlGenerationHelper.DelimitIdentifier(orderColumn);
+
+      return BulkOperationsSqlExecutor.ExecuteReaderAsync(_context.Database,
+                                                          $"SELECT {column} FROM {_sqlGenerationHelper.DelimitIdentifier(stagingTable)} ORDER BY {column};",
+                                                          static async (reader, token) =>
+                                                          {
+                                                             var ordinals = new List<long>();
+
+                                                             while (await reader.ReadAsync(token).ConfigureAwait(false))
+                                                             {
+                                                                ordinals.Add(reader.GetInt64(0));
+                                                             }
+
+                                                             return ordinals;
+                                                          },
+                                                          cancellationToken);
+   }
+
+   private static async Task<List<TResult>> ReadRowsWithPositionAsync<T, TResult>(
+      DbDataReader reader,
+      List<long> ordinals,
+      BulkOperationReturningProjection<T, TResult> projection,
+      CancellationToken cancellationToken)
+      where T : class
+   {
+      var results = new List<TResult>();
+
+      while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+      {
+         var position = ordinals.BinarySearch(reader.GetInt64(projection.ColumnNames.Count));
+
+         // This case cannot occur while the staging table is unchanged between the select of the order values and the join. The check prevents a negative position.
+         if (position < 0)
+            throw new InvalidOperationException("The staging table returned an order value that was not read before.");
+
+         results.Add(projection.Read(reader, position));
+      }
+
+      return results;
+   }
+
+   // The condition of "HasStagingKeyIndex" for a store-generated key, repeated for the output path only.
+   private static bool IsStoreGeneratedKey(PropertyWithNavigations key)
+   {
+      return key.Property.GetValueGenerationStrategy(key.GetStoreObject()) == MySqlValueGenerationStrategy.IdentityColumn
+             && MySqlPropertyExtensions.IsCompatibleAutoIncrementColumn(key.Property);
+   }
+}

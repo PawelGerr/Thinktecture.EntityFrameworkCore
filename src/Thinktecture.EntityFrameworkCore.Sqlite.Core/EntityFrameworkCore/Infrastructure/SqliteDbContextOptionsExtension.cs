@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Sqlite.Query.Internal;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Thinktecture.EntityFrameworkCore.BulkOperations;
+using Thinktecture.EntityFrameworkCore.BulkOperations.Internal;
 using Thinktecture.EntityFrameworkCore.Query;
 using Thinktecture.EntityFrameworkCore.Query.ExpressionTranslators;
 using Thinktecture.EntityFrameworkCore.TempTables;
@@ -134,6 +135,7 @@ public sealed class SqliteDbContextOptionsExtension : DbContextOptionsExtensionB
          services.AddTempTableSuffixComponents();
 
          AddEntityDataReader(services);
+         services.TryAddSingleton<BulkOperationOutputDelegateCache>();
          services.TryAddScoped<SqliteBulkOperationExecutor>();
          services.TryAddScoped<IBulkInsertExecutor>(provider => provider.GetRequiredService<SqliteBulkOperationExecutor>());
          services.TryAddScoped<ITempTableBulkInsertExecutor>(provider => provider.GetRequiredService<SqliteBulkOperationExecutor>());

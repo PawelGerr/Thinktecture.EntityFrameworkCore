@@ -65,7 +65,24 @@ internal abstract class SqliteCommandBuilder
       ISqlGenerationHelper sqlGenerationHelper,
       ObjectPool<StringBuilder> stringBuilderPool,
       IEntityDataReader reader,
-      string tableIdentifier);
+      string tableIdentifier,
+      IReadOnlyList<string>? returningColumns);
+
+   private static void AppendReturning(StringBuilder sb, ISqlGenerationHelper sqlGenerationHelper, IReadOnlyList<string>? returningColumns)
+   {
+      if (returningColumns is null)
+         return;
+
+      sb.AppendLine().Append("RETURNING ");
+
+      for (var i = 0; i < returningColumns.Count; i++)
+      {
+         if (i != 0)
+            sb.Append(", ");
+
+         sb.Append(sqlGenerationHelper.DelimitIdentifier(returningColumns[i]));
+      }
+   }
 
    private class SqliteInsertBuilder : SqliteCommandBuilder
    {
@@ -81,7 +98,8 @@ internal abstract class SqliteCommandBuilder
          ISqlGenerationHelper sqlGenerationHelper,
          ObjectPool<StringBuilder> stringBuilderPool,
          IEntityDataReader reader,
-         string tableIdentifier)
+         string tableIdentifier,
+         IReadOnlyList<string>? returningColumns)
       {
          var sb = stringBuilderPool.Get();
 
@@ -89,6 +107,7 @@ internal abstract class SqliteCommandBuilder
          {
             GenerateInsertStatement(sb, sqlGenerationHelper, reader, tableIdentifier, _propertiesToInsert);
 
+            AppendReturning(sb, sqlGenerationHelper, returningColumns);
             sb.Append(sqlGenerationHelper.StatementTerminator);
 
             return sb.ToString();
@@ -117,7 +136,8 @@ internal abstract class SqliteCommandBuilder
          ISqlGenerationHelper sqlGenerationHelper,
          ObjectPool<StringBuilder> stringBuilderPool,
          IEntityDataReader reader,
-         string tableIdentifier)
+         string tableIdentifier,
+         IReadOnlyList<string>? returningColumns)
       {
          var sb = stringBuilderPool.Get();
 
@@ -127,6 +147,7 @@ internal abstract class SqliteCommandBuilder
 
             GenerateSetAndWhereClause(sb, sqlGenerationHelper, reader, _propertiesToUpdate, _keyProperties);
 
+            AppendReturning(sb, sqlGenerationHelper, returningColumns);
             sb.Append(sqlGenerationHelper.StatementTerminator);
 
             return sb.ToString();
@@ -217,7 +238,8 @@ internal abstract class SqliteCommandBuilder
          ISqlGenerationHelper sqlGenerationHelper,
          ObjectPool<StringBuilder> stringBuilderPool,
          IEntityDataReader reader,
-         string tableIdentifier)
+         string tableIdentifier,
+         IReadOnlyList<string>? returningColumns)
       {
          var sb = stringBuilderPool.Get();
 
@@ -256,6 +278,7 @@ internal abstract class SqliteCommandBuilder
                sb.Append("\tNOTHING");
             }
 
+            AppendReturning(sb, sqlGenerationHelper, returningColumns);
             sb.Append(sqlGenerationHelper.StatementTerminator);
 
             return sb.ToString();

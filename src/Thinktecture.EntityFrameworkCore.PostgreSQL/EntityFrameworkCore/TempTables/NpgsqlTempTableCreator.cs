@@ -81,7 +81,7 @@ public sealed class NpgsqlTempTableCreator : INpgsqlTempTableCreator
 
       try
       {
-         var sql = GetTempTableCreationSql(entityType, tableName, options);
+         var sql = options.AdditionalColumnDefinition is null ? GetTempTableCreationSql(entityType, tableName, options) : CreateTempTableSqlWithAdditionalColumn(entityType, tableName, options, options.AdditionalColumnDefinition);
 
          await _ctx.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -214,6 +214,33 @@ public sealed class NpgsqlTempTableCreator : INpgsqlTempTableCreator
                                                         TRUNCATE TABLE {escapedTableName};
                                                         """;
                                                   });
+   }
+
+   // The method repeats the statements of CreateCachedStatement, because the temp tables without an additional column must keep their code path and their cache.
+   // The additional column follows the PRIMARY KEY clause if the temp table has one.
+   private string CreateTempTableSqlWithAdditionalColumn(IEntityType entityType, string tableName, NpgsqlTempTableCreationOptions options, string additionalColumnDefinition)
+   {
+      var columnDefinitions = $"{GetColumnsDefinitions(new NpgsqlTempTableCreatorCacheKey(options, entityType))},{Environment.NewLine}\t{additionalColumnDefinition}";
+      var escapedTableName = _sqlGenerationHelper.DelimitIdentifier(tableName);
+
+      if (!options.TruncateTableIfExists)
+      {
+         return $"""
+            CREATE TEMP TABLE {escapedTableName}
+            (
+            {columnDefinitions}
+            );
+            """;
+      }
+
+      // TRUNCATE keeps the counter of an identity column, so a reused table needs RESTART IDENTITY.
+      return $"""
+         CREATE TEMP TABLE IF NOT EXISTS {escapedTableName}
+         (
+         {columnDefinitions}
+         );
+         TRUNCATE TABLE {escapedTableName} RESTART IDENTITY;
+         """;
    }
 
    private string GetColumnsDefinitions(NpgsqlTempTableCreatorCacheKey options)

@@ -490,7 +490,7 @@ public sealed partial class SqlServerBulkOperationExecutor
       var tempTableOptions = options.GetTempTableBulkInsertOptions();
       await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
-      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, null, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType));
+      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, null, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), null);
 
       return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, mergeStatement, cancellationToken);
    }
@@ -526,7 +526,7 @@ public sealed partial class SqlServerBulkOperationExecutor
       var tempTableOptions = options.GetTempTableBulkInsertOptions();
       await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
-      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, propertiesForInsert, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType));
+      var mergeStatement = CreateMergeCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, options, propertiesForInsert, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), null);
 
       return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, mergeStatement, cancellationToken);
    }
@@ -539,7 +539,8 @@ public sealed partial class SqlServerBulkOperationExecutor
       T options,
       IReadOnlyList<PropertyWithNavigations>? propertiesToInsert,
       IReadOnlyList<PropertyWithNavigations> propertiesToUpdate,
-      IReadOnlyList<IProperty> keyProperties)
+      IReadOnlyList<IProperty> keyProperties,
+      SqlServerMergeOutputSql? output)
       where T : ISqlServerMergeOperationOptions
    {
       var sb = _stringBuilderPool.Get();
@@ -548,6 +549,9 @@ public sealed partial class SqlServerBulkOperationExecutor
       {
          var storeObject = StoreObjectIdentifier.Create(entityType, StoreObjectType.Table)
                            ?? throw new Exception($"Could not create StoreObjectIdentifier for table '{entityType.Name}'.");
+
+         if (output is not null)
+            sb.AppendLine(output.Declaration);
 
          sb.Append("MERGE INTO ")
            .Append(_sqlGenerationHelper.DelimitIdentifier(tableName, schema));
@@ -655,7 +659,13 @@ public sealed partial class SqlServerBulkOperationExecutor
             sb.Append(")");
          }
 
+         if (output is not null)
+            sb.AppendLine().Append(output.OutputClause);
+
          sb.Append(_sqlGenerationHelper.StatementTerminator);
+
+         if (output is not null)
+            sb.AppendLine().Append(output.Select);
 
          return sb.ToString();
       }

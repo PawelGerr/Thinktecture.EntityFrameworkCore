@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -30,6 +31,50 @@ public static class BulkOperationsSqlExecutor
       ArgumentNullException.ThrowIfNull(sql);
 
       return ExecuteNonQueryAsync(database, database.GetService<IRawSqlCommandBuilder>().Build(sql), ReadOnlyDictionary<string, object?>.Empty, cancellationToken);
+   }
+
+   /// <summary>
+   /// Executes a statement without parameters and reads its result with <paramref name="readAsync"/>.
+   /// The text is sent unchanged, see <see cref="ExecuteNonQueryAsync(DatabaseFacade, string, CancellationToken)"/>.
+   /// The statement runs through the command pipeline of EF Core, so logging, interceptors, the current transaction and the command timeout of the context apply.
+   /// </summary>
+   /// <param name="database">The database facade of the context.</param>
+   /// <param name="sql">The statement.</param>
+   /// <param name="readAsync">Reads the result; the reader is disposed afterwards.</param>
+   /// <param name="cancellationToken">Cancellation token.</param>
+   /// <typeparam name="TResult">Type of the result.</typeparam>
+   /// <returns>The result of <paramref name="readAsync"/>.</returns>
+   /// <exception cref="ArgumentNullException"><paramref name="database"/>, <paramref name="sql"/> or <paramref name="readAsync"/> is <c>null</c>.</exception>
+   [SuppressMessage("Usage", "EF1001", MessageId = "Internal EF Core API usage.")]
+   public static async Task<TResult> ExecuteReaderAsync<TResult>(
+      DatabaseFacade database,
+      string sql,
+      Func<DbDataReader, CancellationToken, Task<TResult>> readAsync,
+      CancellationToken cancellationToken = default)
+   {
+      ArgumentNullException.ThrowIfNull(database);
+      ArgumentNullException.ThrowIfNull(sql);
+      ArgumentNullException.ThrowIfNull(readAsync);
+
+      var accessor = (IDatabaseFacadeDependenciesAccessor)database;
+      var dependencies = (IRelationalDatabaseFacadeDependencies)accessor.Dependencies;
+      var criticalSection = dependencies.CoreOptions.AreThreadSafetyChecksEnabled ? dependencies.ConcurrencyDetector.EnterCriticalSection() : (ConcurrencyDetectorCriticalSectionDisposer?)null;
+
+      try
+      {
+         var command = database.GetService<IRawSqlCommandBuilder>().Build(sql);
+         var parameterObject = new RelationalCommandParameterObject(dependencies.RelationalConnection, ReadOnlyDictionary<string, object?>.Empty, null, accessor.Context, dependencies.CommandLogger, CommandSource.ExecuteSqlRaw);
+         var reader = await command.ExecuteReaderAsync(parameterObject, cancellationToken).ConfigureAwait(false);
+
+         await using (reader.ConfigureAwait(false))
+         {
+            return await readAsync(reader.DbDataReader, cancellationToken).ConfigureAwait(false);
+         }
+      }
+      finally
+      {
+         criticalSection?.Dispose();
+      }
    }
 
    /// <summary>

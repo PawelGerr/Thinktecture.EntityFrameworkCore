@@ -151,6 +151,40 @@ public sealed class MySqlStagingOrderColumnTests : MySqlIntegrationTestsBase
                                              });
    }
 
+   [Theory]
+   [InlineData(false)]
+   [InlineData(true)]
+   public async Task Should_return_the_position_When_the_entity_has_a_column_with_the_default_name_of_the_order_column(bool useBulkCopy)
+   {
+      UseBulkCopy = useBulkCopy;
+
+      await WithTableAsync("__ord", "Other", async () =>
+                                             {
+                                                ArrangeDbContext.AddRange(new StagingOrderColumnEntity { Id = 2, Ord = 1 }, new StagingOrderColumnEntity { Id = 4, Ord = 2 });
+                                                await ArrangeDbContext.SaveChangesAsync();
+
+                                                // The values of the entity column fall, so a rank of these values would return the positions in reverse order.
+                                                var entities = new[]
+                                                               {
+                                                                  new StagingOrderColumnEntity { Id = 1, Ord = 400 },
+                                                                  new StagingOrderColumnEntity { Id = 2, Ord = 300 },
+                                                                  new StagingOrderColumnEntity { Id = 3, Ord = 200 },
+                                                                  new StagingOrderColumnEntity { Id = 4, Ord = 100 }
+                                                               };
+
+                                                var upserted = await ActDbContext.BulkInsertOrUpdateAsync(entities, new MySqlBulkInsertOrUpdateOptions(), row => new { row.RowNumber, row.New.Id, row.New.Ord });
+
+                                                upserted.OrderBy(row => row.RowNumber).Should().Equal(entities.Select((entity, index) => new { RowNumber = index, entity.Id, entity.Ord }));
+                                                CreateStatement.Should().Contain("(`__ord1` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, UNIQUE (`Id`))");
+                                                ExecutedCommands.Should().ContainSingle(command => command.StartsWith("SELECT `__ord1` FROM ", StringComparison.Ordinal) && command.EndsWith(" ORDER BY `__ord1`;", StringComparison.Ordinal));
+                                                ExecutedCommands.Where(command => command.StartsWith("SELECT d.`Id`, d.`__ord`, s.`__ord1` FROM ", StringComparison.Ordinal)).Should().HaveCount(2);
+
+                                                var updated = await ActDbContext.BulkUpdateAsync(entities, new MySqlBulkUpdateOptions(), row => new { row.RowNumber, row.New.Id, row.New.Ord });
+
+                                                updated.OrderBy(row => row.RowNumber).Should().Equal(entities.Select((entity, index) => new { RowNumber = index, entity.Id, entity.Ord }));
+                                             });
+   }
+
    // The model is configured per test, because the column names differ. The base class creates the tables of the standard model only, so the test creates its table.
    private async Task WithTableAsync(string ordColumn, string otherColumn, Func<Task> test)
    {

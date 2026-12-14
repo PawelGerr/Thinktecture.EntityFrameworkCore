@@ -10,6 +10,7 @@
         <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Vehicle.cs" Link="TestDatabaseContext\Tph\Vehicle.cs" />
         <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\Tph\Parcel.cs" Link="TestDatabaseContext\Tph\Parcel.cs" />
         <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\OwnedEntity.cs" Link="TestDatabaseContext\OwnedEntity.cs" />
+        <Compile Include="..\Thinktecture.EntityFrameworkCore.TestHelpers\TestDatabaseContext\TestEntityWithComplexType.cs" Link="TestDatabaseContext\TestEntityWithComplexType.cs" />
     </ItemGroup>
 
     <ItemGroup>
