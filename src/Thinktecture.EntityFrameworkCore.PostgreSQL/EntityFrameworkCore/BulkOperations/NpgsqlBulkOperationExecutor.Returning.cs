@@ -66,6 +66,9 @@ public sealed partial class NpgsqlBulkOperationExecutor
 
       var tableName = options.TableNameProvider.GetValidTableName(entityType);
 
+      var keyProperties = options.KeyProperties.DetermineKeyProperties(entityType);
+      EnsureNoSystemColumnIsKey(keyProperties);
+
       var tempTableOptions = options.GetTempTableBulkInsertOptions();
 
       if (projection.UsesRowNumber)
@@ -73,7 +76,7 @@ public sealed partial class NpgsqlBulkOperationExecutor
 
       await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
-      var updateStatement = CreateUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), projection.ColumnNames);
+      var updateStatement = CreateUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForUpdate, keyProperties, projection.ColumnNames);
 
       if (projection.UsesRowNumber)
          updateStatement = $"{RemoveStatementTerminator(updateStatement)}, s.{_sqlGenerationHelper.DelimitIdentifier(BulkOperationOutputRowNumber.ColumnName)}{_sqlGenerationHelper.StatementTerminator}";

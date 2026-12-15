@@ -35,7 +35,7 @@ public readonly struct NpgsqlTempTableCreatorCacheKey
    {
       TruncateTableIfExists = options.TruncateTableIfExists;
       SplitCollationComponents = options.SplitCollationComponents;
-      Properties = options.PropertiesToInclude.DeterminePropertiesForTempTable(entityType);
+      Properties = options.DetermineProperties(entityType);
       PrimaryKeys = options.PrimaryKeyCreation.GetPrimaryKeyProperties(entityType, Properties);
    }
 

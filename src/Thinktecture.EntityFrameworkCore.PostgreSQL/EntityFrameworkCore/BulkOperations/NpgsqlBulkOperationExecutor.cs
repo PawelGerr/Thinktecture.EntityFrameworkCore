@@ -349,7 +349,7 @@ public sealed partial class NpgsqlBulkOperationExecutor
          {
             tempTableCreationOptions.PrimaryKeyCreation = primaryKeyCreation;
 
-            var tempTableProperties = tempTableCreationOptions.PropertiesToInclude.DeterminePropertiesForTempTable(entityType);
+            var tempTableProperties = tempTableCreationOptions.DetermineProperties(entityType);
             var keyProperties = tempTableCreationOptions.PrimaryKeyCreation.GetPrimaryKeyProperties(entityType, tempTableProperties);
             await tempTableCreator.CreatePrimaryKeyAsync(_ctx, keyProperties, tempTableReference.Name, tempTableCreationOptions.TruncateTableIfExists, cancellationToken).ConfigureAwait(false);
          }
@@ -530,10 +530,13 @@ public sealed partial class NpgsqlBulkOperationExecutor
 
       var tableName = options.TableNameProvider.GetValidTableName(entityType);
 
+      var keyProperties = options.KeyProperties.DetermineKeyProperties(entityType);
+      EnsureNoSystemColumnIsKey(keyProperties);
+
       var tempTableOptions = options.GetTempTableBulkInsertOptions();
       await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
-      var updateStatement = CreateUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType), null);
+      var updateStatement = CreateUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForUpdate, keyProperties, null);
 
       return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, updateStatement, cancellationToken);
    }
@@ -573,6 +576,13 @@ public sealed partial class NpgsqlBulkOperationExecutor
       var upsertStatement = CreateInsertOrUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForInsert, propertiesForUpdate, keyProperties, options.ConflictDoNothing, null);
 
       return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, upsertStatement, cancellationToken);
+   }
+
+   // The staging table has its own system columns, so a comparison would not use the values of the entities.
+   private static void EnsureNoSystemColumnIsKey(IReadOnlyList<IProperty> keyProperties)
+   {
+      if (keyProperties.FirstOrDefault(NpgsqlTempTableCreationOptions.IsSystemColumn) is { } systemColumn)
+         throw new NotSupportedException($"The PostgreSQL system column '{systemColumn.GetColumnName()}' cannot be used as a key property of a bulk update.");
    }
 
    private string CreateUpdateCommand(

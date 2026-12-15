@@ -775,4 +775,25 @@ public class BulkInsertOrUpdateAsync : IntegrationTestsBase
       var structColumns = await TestEntityWithStructsInOptionalComplexType.QueryStructColumns(AssertDbContext, $"\"{Schema}\".\"TestEntitiesWithStructsInOptionalComplexType\"").ToListAsync();
       structColumns.Should().BeEquivalentTo(entities.Select(TestEntityWithStructsInOptionalComplexType.StructColumns.From));
    }
+
+   [Fact]
+   public async Task Should_insert_and_update_entities_When_system_columns_are_mapped()
+   {
+      ConfigureModel = builder => builder.Entity<TestEntity>(entityBuilder =>
+                                                              {
+                                                                 entityBuilder.Property<uint>("Version").IsRowVersion(); // mapped to "xmin"
+                                                                 entityBuilder.Property<uint>("tableoid").HasColumnType("oid").ValueGeneratedOnAddOrUpdate();
+                                                              });
+
+      var existing = new TestEntity { Id = new Guid("A3E0B1C2-0002-4B6E-9C1D-7F2A5B8C9D01"), RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(existing);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      existing.Name = "changed";
+      var newEntity = new TestEntity { Id = new Guid("A3E0B1C2-0002-4B6E-9C1D-7F2A5B8C9D02"), RequiredName = "RequiredName", Name = "new" };
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync([existing, newEntity], new NpgsqlBulkInsertOrUpdateOptions());
+
+      affectedRows.Should().Be(2);
+      (await AssertDbContext.TestEntities.Select(e => e.Name).ToListAsync()).Should().BeEquivalentTo("changed", "new");
+   }
 }

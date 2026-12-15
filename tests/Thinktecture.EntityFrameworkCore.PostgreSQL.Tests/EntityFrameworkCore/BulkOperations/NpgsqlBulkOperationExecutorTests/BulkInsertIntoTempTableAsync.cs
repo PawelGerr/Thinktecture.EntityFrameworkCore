@@ -676,4 +676,50 @@ public class BulkInsertIntoTempTableAsync : IntegrationTestsBase
       Blue = 1,
       Red = 2
    }
+
+   [Fact]
+   public async Task Should_insert_and_read_entities_When_system_columns_are_mapped()
+   {
+      ConfigureModel = builder => builder.Entity<TestEntity>(entityBuilder =>
+                                                              {
+                                                                 entityBuilder.Property<uint>("Version").IsRowVersion(); // mapped to "xmin"
+                                                                 entityBuilder.Property<uint>("tableoid").HasColumnType("oid").ValueGeneratedOnAddOrUpdate();
+                                                              });
+
+      var entity = new TestEntity { Id = new Guid("A3E0B1C2-0003-4B6E-9C1D-7F2A5B8C9D01"), RequiredName = "RequiredName", Name = "Name" };
+
+      await using var tempTable = await ActDbContext.BulkInsertIntoTempTableAsync([entity]);
+
+      (await tempTable.Query.SingleAsync()).Should().BeEquivalentTo(entity);
+   }
+
+   [Theory]
+   [InlineData(MomentOfNpgsqlPrimaryKeyCreation.BeforeBulkInsert)]
+   [InlineData(MomentOfNpgsqlPrimaryKeyCreation.AfterBulkInsert)]
+   public async Task Should_create_primary_key_without_system_columns_When_AdaptiveForced_is_used(MomentOfNpgsqlPrimaryKeyCreation momentOfPrimaryKeyCreation)
+   {
+      ConfigureModel = builder => builder.ConfigureTempTableEntity<CustomTempTable>(typeBuilder => typeBuilder.Property<uint>("Version").IsRowVersion());
+
+      var options = new NpgsqlTempTableBulkInsertOptions
+                    {
+                       PrimaryKeyCreation = IPrimaryKeyPropertiesProvider.AdaptiveForced,
+                       MomentOfPrimaryKeyCreation = momentOfPrimaryKeyCreation
+                    };
+
+      await using var tempTable = await ActDbContext.BulkInsertIntoTempTableAsync([new CustomTempTable(1, "value")], options);
+
+      (await tempTable.Query.SingleAsync()).Should().BeEquivalentTo(new CustomTempTable(1, "value"));
+   }
+
+   [Fact]
+   public async Task Should_read_the_system_column_of_the_temp_table_and_not_the_value_of_the_entity()
+   {
+      ConfigureModel = builder => builder.Entity<TestEntity>().Property(e => e.ConvertibleClass).HasConversion<uint>(c => (uint)c!.Key, v => new ConvertibleClass((int)v)).IsRowVersion(); // mapped to "xmin"
+
+      var entity = new TestEntity { Id = new Guid("A3E0B1C2-0005-4B6E-9C1D-7F2A5B8C9D01"), RequiredName = "RequiredName", ConvertibleClass = new ConvertibleClass(1) };
+
+      await using var tempTable = await ActDbContext.BulkInsertIntoTempTableAsync([entity]);
+
+      (await tempTable.Query.SingleAsync()).ConvertibleClass.Should().NotBe(entity.ConvertibleClass);
+   }
 }
