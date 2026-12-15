@@ -349,7 +349,7 @@ public sealed partial class NpgsqlBulkOperationExecutor
          {
             tempTableCreationOptions.PrimaryKeyCreation = primaryKeyCreation;
 
-            var tempTableProperties = tempTableCreationOptions.PropertiesToInclude.DeterminePropertiesForTempTable(entityType);
+            var tempTableProperties = tempTableCreationOptions.DetermineProperties(entityType);
             var keyProperties = tempTableCreationOptions.PrimaryKeyCreation.GetPrimaryKeyProperties(entityType, tempTableProperties);
             await tempTableCreator.CreatePrimaryKeyAsync(_ctx, keyProperties, tempTableReference.Name, tempTableCreationOptions.TruncateTableIfExists, cancellationToken).ConfigureAwait(false);
          }
@@ -530,10 +530,13 @@ public sealed partial class NpgsqlBulkOperationExecutor
 
       var tableName = options.TableNameProvider.GetValidTableName(entityType);
 
+      var keyProperties = options.KeyProperties.DetermineKeyProperties(entityType);
+      EnsureNoSystemColumnIsKey(keyProperties);
+
       var tempTableOptions = options.GetTempTableBulkInsertOptions();
       await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
-      var updateStatement = CreateUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForUpdate, options.KeyProperties.DetermineKeyProperties(entityType));
+      var updateStatement = CreateUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForUpdate, keyProperties, null);
 
       return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, updateStatement, cancellationToken);
    }
@@ -570,9 +573,16 @@ public sealed partial class NpgsqlBulkOperationExecutor
       await using var tempTable = await BulkInsertIntoTempTableAsync(entities, tempTableOptions, cancellationToken);
 
       var keyProperties = options.KeyProperties.DetermineKeyProperties(entityType);
-      var upsertStatement = CreateInsertOrUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForInsert, propertiesForUpdate, keyProperties, options.ConflictDoNothing);
+      var upsertStatement = CreateInsertOrUpdateCommand(entityType, tableName.Schema, tableName.Name, tempTable.Name, propertiesForInsert, propertiesForUpdate, keyProperties, options.ConflictDoNothing, null);
 
       return await BulkOperationsSqlExecutor.ExecuteNonQueryAsync(_ctx.Database, upsertStatement, cancellationToken);
+   }
+
+   // The staging table has its own system columns, so a comparison would not use the values of the entities.
+   private static void EnsureNoSystemColumnIsKey(IReadOnlyList<IProperty> keyProperties)
+   {
+      if (keyProperties.FirstOrDefault(NpgsqlTempTableCreationOptions.IsSystemColumn) is { } systemColumn)
+         throw new NotSupportedException($"The PostgreSQL system column '{systemColumn.GetColumnName()}' cannot be used as a key property of a bulk update.");
    }
 
    private string CreateUpdateCommand(
@@ -581,7 +591,8 @@ public sealed partial class NpgsqlBulkOperationExecutor
       string tableName,
       string sourceTempTableName,
       IReadOnlyList<PropertyWithNavigations> propertiesToUpdate,
-      IReadOnlyList<IProperty> keyProperties)
+      IReadOnlyList<IProperty> keyProperties,
+      IReadOnlyList<string>? returningColumns)
    {
       var sb = _stringBuilderPool.Get();
 
@@ -636,6 +647,9 @@ public sealed partial class NpgsqlBulkOperationExecutor
             isFirstIteration = false;
          }
 
+         // The source temp table has the same columns, so the columns of the target are qualified.
+         AppendReturning(sb, returningColumns, "d.");
+
          sb.Append(_sqlGenerationHelper.StatementTerminator);
 
          return sb.ToString();
@@ -643,6 +657,22 @@ public sealed partial class NpgsqlBulkOperationExecutor
       finally
       {
          _stringBuilderPool.Return(sb);
+      }
+   }
+
+   private void AppendReturning(StringBuilder sb, IReadOnlyList<string>? returningColumns, string qualifier)
+   {
+      if (returningColumns is null)
+         return;
+
+      sb.AppendLine().Append("RETURNING ");
+
+      for (var i = 0; i < returningColumns.Count; i++)
+      {
+         if (i != 0)
+            sb.Append(", ");
+
+         sb.Append(qualifier).Append(_sqlGenerationHelper.DelimitIdentifier(returningColumns[i]));
       }
    }
 
@@ -706,7 +736,8 @@ public sealed partial class NpgsqlBulkOperationExecutor
       IReadOnlyList<PropertyWithNavigations> propertiesToInsert,
       IReadOnlyList<PropertyWithNavigations> propertiesToUpdate,
       IReadOnlyList<IProperty> keyProperties,
-      bool conflictDoNothing)
+      bool conflictDoNothing,
+      IReadOnlyList<string>? returningColumns)
    {
       var sb = _stringBuilderPool.Get();
 
@@ -794,6 +825,8 @@ public sealed partial class NpgsqlBulkOperationExecutor
                isFirstIteration = false;
             }
          }
+
+         AppendReturning(sb, returningColumns, string.Empty);
 
          sb.Append(_sqlGenerationHelper.StatementTerminator);
 

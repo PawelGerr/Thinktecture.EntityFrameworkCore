@@ -573,4 +573,48 @@ public class BulkUpdateAsync : IntegrationTestsBase
       var structColumns = await TestEntityWithStructsInOptionalComplexType.QueryStructColumns(AssertDbContext, $"\"{Schema}\".\"TestEntitiesWithStructsInOptionalComplexType\"").ToListAsync();
       structColumns.Should().BeEquivalentTo(updated.Select(TestEntityWithStructsInOptionalComplexType.StructColumns.From));
    }
+
+   [Fact]
+   public async Task Should_update_entity_When_system_columns_are_mapped()
+   {
+      ConfigureModel = builder => builder.Entity<TestEntity>(entityBuilder =>
+                                                              {
+                                                                 entityBuilder.Property<uint>("Version").IsRowVersion(); // mapped to "xmin"
+                                                                 entityBuilder.Property<uint>("tableoid").HasColumnType("oid").ValueGeneratedOnAddOrUpdate();
+                                                              });
+
+      var entity = new TestEntity { Id = new Guid("A3E0B1C2-0001-4B6E-9C1D-7F2A5B8C9D01"), RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(entity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      entity.Name = "changed";
+      var affectedRows = await SUT.BulkUpdateAsync([entity], new NpgsqlBulkUpdateOptions());
+
+      affectedRows.Should().Be(1);
+      (await AssertDbContext.TestEntities.SingleAsync()).Name.Should().Be("changed");
+   }
+
+   [Theory]
+   [InlineData(false, false)]
+   [InlineData(false, true)]
+   [InlineData(true, false)]
+   [InlineData(true, true)]
+   public async Task Should_throw_NotSupportedException_before_the_first_statement_When_a_system_column_is_a_key_property(bool withPropertiesToUpdate, bool withOutput)
+   {
+      ConfigureModel = builder => builder.Entity<TestEntity>().Property(e => e.ConvertibleClass).HasConversion<uint>(c => (uint)c!.Key, v => new ConvertibleClass((int)v)).IsRowVersion(); // mapped to "xmin"
+
+      var entity = new TestEntity { Id = new Guid("A3E0B1C2-0004-4B6E-9C1D-7F2A5B8C9D01"), RequiredName = "RequiredName", ConvertibleClass = new ConvertibleClass(1) };
+      var options = new NpgsqlBulkUpdateOptions
+                    {
+                       KeyProperties = IEntityPropertiesProvider.Include<TestEntity>(e => new { e.Id, e.ConvertibleClass }),
+                       PropertiesToUpdate = withPropertiesToUpdate ? IEntityPropertiesProvider.Include<TestEntity>(e => e.Name) : null
+                    };
+
+      Func<Task> act = withOutput
+                          ? () => SUT.BulkUpdateAsync([entity], options, row => row.New.Id)
+                          : () => SUT.BulkUpdateAsync([entity], options);
+
+      await act.Should().ThrowAsync<NotSupportedException>().WithMessage("The PostgreSQL system column 'xmin' cannot be used as a key property*");
+      ExecutedCommands.Should().NotContain(c => c.Contains("CREATE TEMP TABLE"));
+   }
 }

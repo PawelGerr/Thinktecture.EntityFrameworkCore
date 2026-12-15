@@ -19,12 +19,14 @@ Claude Code loads this file in every session. It loads a rule file under `.claud
 | `bulk-complex-types.md` | "Bulk Operation Details": complex types, nullable complex properties | Bulk operations, temp tables and entity data readers of all packages, and their tests |
 | `bulk-tph.md` | "Bulk Operation Details": table-per-hierarchy (TPH) | Bulk operations, temp tables and entity data readers of all packages, and their tests |
 | `bulk-from-query.md` | "Bulk Operation Details": query-based bulk update, query-based bulk insert, value expression evaluation, source entity type resolution | Query-based bulk operations of all packages, and their tests |
-| `mysql-bulk.md` | "MySQL specifics": package and registration, insert paths, staging, bulk update, upsert, XA and owned types, truncate, schema | MySQL package and its tests |
+| `bulk-output.md` | "Bulk Operation Details": output of bulk update and upsert (projection, `RowNumber`, materialization, SQLite, limits) | Bulk operations and temp tables of all packages, and their tests |
+| `mysql-bulk.md` | "MySQL specifics": package and registration, insert paths, XA and owned types, truncate, schema | MySQL package and its tests |
+| `mysql-update-upsert.md` | "MySQL specifics": staging, bulk update, upsert and their output | MySQL package and its tests |
 | `mysql-query-temp-tables.md` | "MySQL specifics": query-based bulk update, date and time literals, nested transactions, temp tables, collection parameters, window functions, bitwise aggregates, features that are not available or not tested | MySQL package and its tests, `Storage/` of the Relational package |
-| `postgresql.md` | "PostgreSQL `max`/`min` over `uuid`", "PostgreSQL bitwise aggregates", the PostgreSQL bullets of "Bulk Operation Details" | PostgreSQL package and its tests |
-| `sqlserver.md` | "Bulk Operation Details": SQL Server `MERGE` (bulk update and upsert) | SQL Server package and its tests |
+| `postgresql.md` | "PostgreSQL `max`/`min` over `uuid`", "PostgreSQL bitwise aggregates", the PostgreSQL bullets of "Bulk Operation Details", also the output of bulk update and upsert | PostgreSQL package and its tests |
+| `sqlserver.md` | "Bulk Operation Details": SQL Server `MERGE` (bulk update and upsert) and its output | SQL Server package and its tests |
 | `extension-architecture.md` | "Extension Architecture", "Query Translation Pipeline", "Implementation Recipes" | `Infrastructure/`, `Query/` and `Migrations/` of all packages, the `*DbContextOptionsBuilderExtensions` and `*DbFunctionsExtensions` classes, and their tests |
-| `testing.md` | "Provider-Specific Test Templates", "How to Access the SUT and Services in Tests", "SQL Verification", "Custom Model Configuration", "Test Entities", "Connection Configuration", "Test Utilities" | `tests/**` |
+| `testing.md` | "Provider-Specific Test Templates", "How to Access the SUT and Services in Tests", "SQL Verification", "Custom Model Configuration", "Test Entities", "Bulk Operation Output Tests", "Connection Configuration", "Test Utilities" | `tests/**` |
 | `docs-maintenance.md` | "Docs Structure", "Agent Skill" | `docs/**`, `agent-skills/**`, `skills/**` |
 
 ## Workflow
@@ -91,7 +93,7 @@ Before presenting work as complete:
 
 ### After Corrections
 - When the user corrects a mistake that reflects a pattern or a convention of the project, update the guidance. A correction that concerns one area goes into the rule file under `.claude/rules/` that owns the topic. Only a rule that applies to the whole project goes into this file.
-- A correction must become a **concrete rule in the relevant section**, not a vague lesson. For example, a correction about a missing `CancellationToken` goes into rule 1 of "Critical Rules", and a correction about the MySQL staging table goes into `.claude/rules/mysql-bulk.md`. Do not append a generic note at another place.
+- A correction must become a **concrete rule in the relevant section**, not a vague lesson. For example, a correction about a missing `CancellationToken` goes into rule 1 of "Critical Rules", and a correction about the MySQL staging table goes into `.claude/rules/mysql-update-upsert.md`. Do not append a generic note at another place.
 
 ## Quick Reference
 
@@ -271,6 +273,7 @@ private NpgsqlBulkOperationExecutor SUT => field ??= ActDbContext.GetService<Npg
 | Feature | Key Types | Notes |
 |---------|-----------|-------|
 | **Bulk Operations** | `IBulkInsertExecutor`, `IBulkUpdateExecutor`, `IBulkInsertOrUpdateExecutor` | SQL Server: `SqlBulkCopy`/MERGE; PostgreSQL: COPY protocol/INSERT ON CONFLICT; MySQL: prepared multi-row INSERT or `MySqlBulkCopy`, update and upsert through a staging temp table (`UPDATE ... JOIN`, `DELETE`, `INSERT ... SELECT`); SQLite: batched INSERT/UPDATE |
+| **Bulk Operation Output** | `BulkOperationOutput<T>`, `SqlServerMergeOutput<T>`, `SqlServerMergeAction`, `SqlServerBulkOperationsDbContextExtensions`, `IBulkUpdateExecutor`, `IBulkInsertOrUpdateExecutor`, `BulkOperationOutputMapper<T>` | Entity-based `BulkUpdateAsync` and `BulkInsertOrUpdateAsync` with a projection `output` (`Expression<Func<BulkOperationOutput<T>, TResult>>`) return `Task<List<TResult>>` with one result per affected row; all four providers. `RowNumber` is the zero-based position of the input entity. SQL Server uses `OUTPUT`, PostgreSQL and SQLite use `RETURNING`, MySQL uses a `SELECT` after each write. See `bulk-output.md`, `sqlserver.md`, `postgresql.md` and `mysql-update-upsert.md` |
 | **Bulk Update from Query** | `SqlServerBulkOperationsDbSetExtensions.BulkUpdateAsync`, `NpgsqlBulkOperationsDbSetExtensions.BulkUpdateAsync`, `MySqlBulkOperationsDbSetExtensions.BulkUpdateAsync`, `SqliteBulkOperationsDbSetExtensions.BulkUpdateAsync`, `SetPropertyBuilder<TTarget, TSource>` | All four providers; SQL Server: `UPDATE t SET ... FROM target INNER JOIN (subquery) AS s ON ...`; PostgreSQL/SQLite: `UPDATE target AS t SET ... FROM (subquery) AS s WHERE ...`; MySQL: `UPDATE target AS t INNER JOIN <source> AS s ON ... SET ... [WHERE filter]`; fluent `Set` builder; accepts `IQueryable<TSource>` as source; optional `filter` parameter (`Expression<Func<TTarget, TSource, bool>>`) restricts which rows are updated (can reference both target and source properties) |
 | **Bulk Insert from Query** | `SqlServerBulkOperationsDbSetExtensions.BulkInsertAsync`, `NpgsqlBulkOperationsDbSetExtensions.BulkInsertAsync`, `MySqlBulkOperationsDbSetExtensions.BulkInsertAsync`, `SqliteBulkOperationsDbSetExtensions.BulkInsertAsync`, `InsertPropertyBuilder<TTarget, TSource>` | All four providers; generates `INSERT INTO target (cols) SELECT s.cols FROM (subquery) AS s`; fluent `Map` builder; accepts `IQueryable<TSource>` as source |
 | **Temp Tables** | `ITempTableCreator`, `ITempTableReference`, `ITempTableQuery<T>`, `CreateTempTableAsync`, `BulkInsertIntoTempTableAsync`, `BulkInsertValuesIntoTempTableAsync` | Two workflows: all-in-one (create+insert via `BulkInsertIntoTempTableAsync`) or two-step (`CreateTempTableAsync` for empty table + insert later); auto-cleanup via `IAsyncDisposable`; name conflict prevention via `TempTableSuffixLeasing`; `BulkInsertValuesIntoTempTableAsync<TColumn1>` reads the values through `ValueDataReader`, which applies `GetValueConverter() ?? GetTypeMapping().Converter` to non-null values, the same rule as `PropertyGetterCache` |
@@ -289,6 +292,8 @@ private NpgsqlBulkOperationExecutor SUT => field ??= ActDbContext.GetService<Npg
 | Bulk Insert | Y | Y | Y | Y |
 | Bulk Update | Y | Y | Y | Y |
 | Bulk Insert-or-Update (Upsert) | Y | Y | Y | Y |
+| Return the affected rows of bulk update and upsert | Y | Y | Y (not for an upsert whose key column is store-generated or not inserted) | Y |
+| Input position (`RowNumber`) of the returned rows | Y | Y (not for an upsert with a key column that is not inserted or with a nullable key property) | Y (not for an upsert with a nullable key property) | Y |
 | Temp Tables | Y | Y | Y | Y |
 | TPH entities in entity-based bulk operations and temp tables | Y | Y | Y | Y |
 | Window Functions | Y | Y | Y | Y |

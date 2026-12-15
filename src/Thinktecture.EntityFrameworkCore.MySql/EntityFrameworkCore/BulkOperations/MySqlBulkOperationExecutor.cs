@@ -20,10 +20,8 @@ namespace Thinktecture.EntityFrameworkCore.BulkOperations;
 /// Executes bulk operations for MySQL.
 /// </summary>
 [SuppressMessage("Usage", "EF1001", MessageId = "Internal EF Core API usage.")]
-public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTableBulkInsertExecutor, IBulkUpdateExecutor, IBulkInsertOrUpdateExecutor, ITruncateTableExecutor
+public sealed partial class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTableBulkInsertExecutor, IBulkUpdateExecutor, IBulkInsertOrUpdateExecutor, ITruncateTableExecutor
 {
-   private const string _ORDER_COLUMN = "__ord";
-
    // With "sql_safe_updates" MySQL rejects the UPDATE and DELETE of the staging statements (error 1175), because the optimizer may scan a small table completely.
    // The join with the staging table limits the affected rows, so the setting is switched off for these statements only.
    private const string _SAFE_UPDATES_OFF_HINT = "/*+ SET_VAR(sql_safe_updates = 0) */";
@@ -280,7 +278,7 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
 
       return await ExecuteInTransactionAsync(token => ExecuteWithStagingTableAsync(staging,
                                                                                    entities,
-                                                                                   (stagingTable, innerToken) => UpsertFromStagingTableAsync(staging, stagingTable, propertiesToInsert, propertiesToSet, innerToken),
+                                                                                   (stagingTable, innerToken) => UpsertFromStagingTableAsync(staging, stagingTable, propertiesToInsert, propertiesToSet, null, innerToken),
                                                                                    token),
                                              cancellationToken).ConfigureAwait(false);
    }
@@ -993,13 +991,13 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
    }
 
    // The SELECT copies type, charset, collation and NOT NULL of the target columns, so values are converted and keys are compared as in the target.
-   // "__ord" numbers the rows in input order and is the primary key, which "sql_require_primary_key" demands also for temporary tables.
+   // The order column numbers the rows in input order and is the primary key, which "sql_require_primary_key" demands also for temporary tables.
    private string CreateStagingTableStatement(StagingTable staging, string stagingTable)
    {
       var statement = new StringBuilder("CREATE TEMPORARY TABLE ");
       statement.Append(_sqlGenerationHelper.DelimitIdentifier(stagingTable))
                .Append(" (")
-               .Append(_sqlGenerationHelper.DelimitIdentifier(_ORDER_COLUMN))
+               .Append(_sqlGenerationHelper.DelimitIdentifier(staging.OrderColumn))
                .Append(" BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY");
 
       // The unique index rejects duplicate input keys (error 1062).
@@ -1041,11 +1039,16 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       string stagingTable,
       IReadOnlyList<PropertyWithNavigations> propertiesToInsert,
       IReadOnlyList<PropertyWithNavigations> propertiesToSet,
+      Func<CancellationToken, Task>? readRowsAsync,
       CancellationToken cancellationToken)
    {
       var updatedRows = propertiesToSet.Count == 0
                            ? 0
                            : await ExecuteSqlAsync(CreateUpdateStatement(staging.Target, stagingTable, propertiesToSet, staging.Keys), cancellationToken).ConfigureAwait(false);
+
+      // Before the DELETE, the staging rows that match a target row find the updated rows.
+      if (readRowsAsync is not null && propertiesToSet.Count != 0)
+         await readRowsAsync(cancellationToken).ConfigureAwait(false);
 
       // The rows that match a target row are removed, so the remaining rows are the new ones.
       var deleteStatement = new StringBuilder("DELETE ").Append(_SAFE_UPDATES_OFF_HINT).Append(" s FROM ");
@@ -1067,9 +1070,13 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
                      .Append(" FROM ")
                      .Append(_sqlGenerationHelper.DelimitIdentifier(stagingTable))
                      .Append(" AS s ORDER BY s.")
-                     .Append(_sqlGenerationHelper.DelimitIdentifier(_ORDER_COLUMN))
+                     .Append(_sqlGenerationHelper.DelimitIdentifier(staging.OrderColumn))
                      .Append(';');
       var insertedRows = await ExecuteSqlAsync(insertStatement.ToString(), cancellationToken).ConfigureAwait(false);
+
+      // After the DELETE, the remaining staging rows find the inserted rows.
+      if (readRowsAsync is not null)
+         await readRowsAsync(cancellationToken).ConfigureAwait(false);
 
       return updatedRows + insertedRows;
    }
@@ -1139,5 +1146,27 @@ public sealed class MySqlBulkOperationExecutor : IBulkInsertExecutor, ITempTable
       int? MaxParametersPerStatement,
       TimeSpan? CommandTimeout,
       ITempTableNameProvider? TableNameProvider,
-      bool IsUpsert);
+      bool IsUpsert)
+   {
+      private const string _DEFAULT_ORDER_COLUMN = "__ord";
+
+      /// <summary>
+      /// Name of the column that numbers the staged rows in input order and is the primary key of the staging table.
+      /// </summary>
+      // MySQL merges a selected column into the declared column with the same name without an error, and the fill would then write the values of the entity
+      // into the order column. Therefore the name is never the name of a staged column. MySQL compares column names case-insensitively.
+      public string OrderColumn => field ??= GetOrderColumnName(GetColumnNames(Properties));
+
+      private static string GetOrderColumnName(string[] stagedColumns)
+      {
+         var name = _DEFAULT_ORDER_COLUMN;
+
+         for (var i = 1; stagedColumns.Contains(name, StringComparer.OrdinalIgnoreCase); i++)
+         {
+            name = $"{_DEFAULT_ORDER_COLUMN}{i}";
+         }
+
+         return name;
+      }
+   }
 }
