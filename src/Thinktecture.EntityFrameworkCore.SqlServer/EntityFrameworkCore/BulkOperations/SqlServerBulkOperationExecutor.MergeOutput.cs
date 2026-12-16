@@ -32,8 +32,7 @@ public sealed partial class SqlServerBulkOperationExecutor : IBulkOperationOutpu
       var plan = SqlServerMergeOutputPlan<T, TResult>.Create(_ctx.Model.GetEntityTypeOrTempTableEntityType<T>(),
                                                            _sqlGenerationHelper,
                                                            output,
-                                                           options.TempTableOptions.RowNumberColumnName,
-                                                           options.UseOutputInto);
+                                                           options.TempTableOptions.RowNumberColumnName);
 
       return await BulkInsertOrUpdateAsync(entities, options, plan.Sql, (statement, token) => ExecuteMergeAsync(plan, statement, token), cancellationToken);
    }
@@ -64,8 +63,7 @@ public sealed partial class SqlServerBulkOperationExecutor : IBulkOperationOutpu
       var plan = SqlServerMergeOutputPlan<T, TResult>.Create(_ctx.Model.GetEntityTypeOrTempTableEntityType<T>(),
                                                            _sqlGenerationHelper,
                                                            output,
-                                                           options.TempTableOptions.RowNumberColumnName,
-                                                           options.UseOutputInto);
+                                                           options.TempTableOptions.RowNumberColumnName);
 
       return await BulkUpdateAsync(entities, options, plan.Sql, (statement, token) => ExecuteMergeAsync(plan, statement, token), cancellationToken);
    }

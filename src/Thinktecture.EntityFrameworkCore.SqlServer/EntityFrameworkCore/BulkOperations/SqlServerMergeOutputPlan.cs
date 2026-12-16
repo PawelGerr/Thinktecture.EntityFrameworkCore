@@ -21,8 +21,7 @@ internal sealed record SqlServerMergeOutputSql(string Declaration, string Output
 /// Translates the projection of a <c>MERGE</c> result to an <c>OUTPUT</c> clause and materializes the returned rows.
 /// </summary>
 /// <remarks>
-/// By default the rows are returned directly. If <c>UseOutputInto</c> is enabled, they are written into a table variable first
-/// because SQL Server rejects direct <c>OUTPUT</c> if the target table has enabled triggers.
+/// The rows are returned directly when the table model permits SQL OUTPUT. Otherwise they are written into a table variable first.
 /// The columns of the table variable are the action, the columns of <c>inserted</c> and the columns of <c>deleted</c>, in this order.
 /// </remarks>
 internal sealed class SqlServerMergeOutputPlan<T, TResult>
@@ -59,8 +58,7 @@ internal sealed class SqlServerMergeOutputPlan<T, TResult>
       IEntityType entityType,
       ISqlGenerationHelper sqlGenerationHelper,
       Expression<Func<SqlServerMergeOutput<T>, TResult>> output,
-      string rowNumberColumnName,
-      bool useOutputInto)
+      string rowNumberColumnName)
    {
       var storeObject = StoreObjectIdentifier.Create(entityType, StoreObjectType.Table)
                         ?? throw new InvalidOperationException($"Could not create StoreObjectIdentifier for table '{entityType.Name}'.");
@@ -71,6 +69,9 @@ internal sealed class SqlServerMergeOutputPlan<T, TResult>
       var inserted = collector.UsesInserted ? BulkOperationOutputMapper<T>.Create(entityType, storeObject, collector.AllInserted, collector.InsertedMembers) : null;
       var deleted = collector.UsesDeleted ? BulkOperationOutputMapper<T>.Create(entityType, storeObject, collector.AllDeleted, collector.DeletedMembers) : null;
       var usedRowNumberColumnName = collector.UsesRowNumber ? rowNumberColumnName : null;
+      var table = entityType.Model.GetRelationalModel().FindTable(storeObject.Name, storeObject.Schema)
+                  ?? throw new InvalidOperationException($"Could not find table '{storeObject.Name}' in the relational model.");
+      var useOutputInto = !table.IsSqlOutputClauseUsed();
 
       return new SqlServerMergeOutputPlan<T, TResult>(inserted, deleted, usedRowNumberColumnName, output.Compile(), CreateSql(sqlGenerationHelper, inserted, deleted, usedRowNumberColumnName, useOutputInto));
    }

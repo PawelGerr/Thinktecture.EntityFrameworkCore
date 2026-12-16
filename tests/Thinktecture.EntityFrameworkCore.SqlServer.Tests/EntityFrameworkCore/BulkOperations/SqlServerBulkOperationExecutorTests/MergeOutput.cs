@@ -68,14 +68,14 @@ public class MergeOutput : IntegrationTestsBase
    [Fact]
    public async Task Should_return_rows_of_a_table_with_an_enabled_trigger()
    {
+      ConfigureModel = modelBuilder => modelBuilder.Entity<TestEntity>().ToTable(table => table.HasTrigger("TR_TestEntities_MergeOutput"));
       await ArrangeDbContext.Database.ExecuteSqlRawAsync($"CREATE TRIGGER [{Schema}].[TR_TestEntities_MergeOutput] ON [{Schema}].[TestEntities] AFTER INSERT, UPDATE AS BEGIN SET NOCOUNT ON; END");
 
       try
       {
          var entity = new TestEntity { Id = _NEW_ID, RequiredName = "Name", Count = 3 };
-         var options = new SqlServerBulkInsertOrUpdateOptions { UseOutputInto = true };
 
-         var result = await ActDbContext.BulkInsertOrUpdateAsync(new[] { entity }, options, row => row.Inserted.Id);
+         var result = await ActDbContext.BulkInsertOrUpdateAsync(new[] { entity }, new SqlServerBulkInsertOrUpdateOptions(), row => row.Inserted.Id);
 
          result.Should().Equal(_NEW_ID);
          ExecutedCommands.Should().Contain(command => command.Contains("OUTPUT $action, inserted.[Id] INTO @MergeOutput ([Action], [i1]);", StringComparison.Ordinal));
