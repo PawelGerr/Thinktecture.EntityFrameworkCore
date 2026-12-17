@@ -335,7 +335,7 @@ The provider test templates, the test entities, the connection configuration, th
 
 - Test methods: `Should_DoSomething` or `Should_DoSomething_When_Condition`
 - `[Fact]` for single cases, `[Theory]` + `[InlineData]` for parameterized
-- Always `async Task` return (not `void`)
+- A test that awaits a call returns `async Task`. A test without I/O and without `await` may return `void`.
 - A new provider test suite mirrors the directory structure, the test isolation and the feature coverage of the mature provider suites. Behavior that is explicitly provider-specific is not copied.
 
 ### AAA Pattern with Three DbContexts

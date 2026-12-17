@@ -13,6 +13,7 @@ paths:
 - **File naming:** Title-Case-With-Hyphens (e.g., `Bulk-Insert.md`, `Table-Hints-(SQL-Server).md`)
 - **Provider annotations:** parenthesized on sidebar entries, e.g., `(SQL Server, PostgreSQL)`
 - **Sidebar organization** (`docs/_Sidebar.md`): sections are Performance, Features, Convenience, Best Practices, Extensibility, AI Coding Assistants
+- **Version statements:** name the first GA version of every affected major version, for example "since 10.6.0 and 11.0.0". Name a prerelease only when it differs silently, i.e. without a compile error or an exception, for example the SQL Server staging table without `KeepIdentity` ("up to 10.6.0-beta05 and 11.0.0-beta03"). A major version without an older GA version needs no "before" statement, so "Before version 10.6.0" is complete. The same rule applies to the agent skill.
 - **PostgreSQL gap:** Docs predate the PostgreSQL provider — when touching any page, check for missing PostgreSQL examples
 
 ### Agent Skill
