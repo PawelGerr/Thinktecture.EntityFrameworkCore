@@ -133,4 +133,84 @@ public sealed class BitwiseAggregate : MySqlIntegrationTestsBase
 
       ExecutedCommands.Last().Should().Contain("BIT_OR");
    }
+
+   // BIT_* returns BIGINT UNSIGNED. The translator must emit CAST(... AS signed) also for a long column,
+   // because MySqlConnector throws OverflowException when it reads a value above long.MaxValue as long.
+   [Fact]
+   public async Task Should_return_negative_BitOr_When_long_column_has_bit_63_set()
+   {
+      ArrangeDbContext.TestEntitiesWithStructsInOptionalComplexType.AddRange(
+         new TestEntityWithStructsInOptionalComplexType { Id = _id1, RequiredPair = new TimestampPair(long.MinValue, 1) },
+         new TestEntityWithStructsInOptionalComplexType { Id = _id2, RequiredPair = new TimestampPair(1, 1) });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      var result = await ActDbContext.TestEntitiesWithStructsInOptionalComplexType
+                                     .GroupBy(e => e.RequiredPair.MessageTimestamp)
+                                     .Select(g => EF.Functions.BitOr(g.Select(e => e.RequiredPair.ReceivedAt)))
+                                     .ToListAsync();
+
+      result.Should().ContainSingle();
+      result[0].Should().Be(long.MinValue | 1);
+
+      ExecutedCommands.Last().Should().Contain("CAST(BIT_OR");
+   }
+
+   [Fact]
+   public async Task Should_return_negative_BitAnd_When_long_column_has_bit_63_set()
+   {
+      ArrangeDbContext.TestEntitiesWithStructsInOptionalComplexType.AddRange(
+         new TestEntityWithStructsInOptionalComplexType { Id = _id1, RequiredPair = new TimestampPair(-1, 1) },
+         new TestEntityWithStructsInOptionalComplexType { Id = _id2, RequiredPair = new TimestampPair(-2, 1) });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      var result = await ActDbContext.TestEntitiesWithStructsInOptionalComplexType
+                                     .GroupBy(e => e.RequiredPair.MessageTimestamp)
+                                     .Select(g => EF.Functions.BitAnd(g.Select(e => e.RequiredPair.ReceivedAt)))
+                                     .ToListAsync();
+
+      result.Should().ContainSingle();
+      result[0].Should().Be(-2);
+
+      ExecutedCommands.Last().Should().Contain("CAST(BIT_AND");
+   }
+
+   [Fact]
+   public async Task Should_return_negative_BitXor_When_long_column_has_bit_63_set()
+   {
+      ArrangeDbContext.TestEntitiesWithStructsInOptionalComplexType.AddRange(
+         new TestEntityWithStructsInOptionalComplexType { Id = _id1, RequiredPair = new TimestampPair(-1, 1) },
+         new TestEntityWithStructsInOptionalComplexType { Id = _id2, RequiredPair = new TimestampPair(1, 1) });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      var result = await ActDbContext.TestEntitiesWithStructsInOptionalComplexType
+                                     .GroupBy(e => e.RequiredPair.MessageTimestamp)
+                                     .Select(g => EF.Functions.BitXor(g.Select(e => e.RequiredPair.ReceivedAt)))
+                                     .ToListAsync();
+
+      result.Should().ContainSingle();
+      result[0].Should().Be(-2);
+
+      ExecutedCommands.Last().Should().Contain("CAST(BIT_XOR");
+   }
+
+   [Fact]
+   public async Task Should_return_negative_BitOr_When_nullable_long_column_has_bit_63_set()
+   {
+      // The row without OptionalOuter has NULL in the column, which BIT_OR ignores.
+      ArrangeDbContext.TestEntitiesWithStructsInOptionalComplexType.AddRange(
+         new TestEntityWithStructsInOptionalComplexType { Id = _id1, RequiredPair = new TimestampPair(0, 1), OptionalOuter = new OuterWithStructs { Pair = new TimestampPair(long.MinValue, 0) } },
+         new TestEntityWithStructsInOptionalComplexType { Id = _id2, RequiredPair = new TimestampPair(0, 1) },
+         new TestEntityWithStructsInOptionalComplexType { Id = _id3, RequiredPair = new TimestampPair(0, 1), OptionalOuter = new OuterWithStructs { Pair = new TimestampPair(1, 0) } });
+      await ArrangeDbContext.SaveChangesAsync();
+
+      var result = await ActDbContext.TestEntitiesWithStructsInOptionalComplexType
+                                     .GroupBy(e => e.RequiredPair.MessageTimestamp)
+                                     .Select(g => EF.Functions.BitOr(g.Select(e => (long?)e.OptionalOuter!.Pair.ReceivedAt)))
+                                     .ToListAsync();
+
+      result.Should().ContainSingle();
+      result[0].Should().Be(long.MinValue | 1);
+
+      ExecutedCommands.Last().Should().Contain("CAST(BIT_OR");
+   }
 }
