@@ -51,7 +51,7 @@ public sealed class SqlServerBulkInsertOrUpdateOptions : ISqlServerMergeOperatio
    }
 
    /// <summary>
-   /// Initializes new instance of <see cref="SqlServerBulkUpdateOptions"/>.
+   /// Initializes new instance of <see cref="SqlServerBulkInsertOrUpdateOptions"/>.
    /// </summary>
    /// <param name="holdLockDuringMerge">Indication, whether the table hint <see cref="SqlServerTableHintLimited.HoldLock"/> should be used with 'MERGE' or not.</param>
    public SqlServerBulkInsertOrUpdateOptions(bool holdLockDuringMerge)
@@ -60,11 +60,14 @@ public sealed class SqlServerBulkInsertOrUpdateOptions : ISqlServerMergeOperatio
    }
 
    /// <summary>
-   /// Initializes new instance of <see cref="SqlServerBulkUpdateOptions"/>.
+   /// Initializes new instance of <see cref="SqlServerBulkInsertOrUpdateOptions"/>.
    /// </summary>
-   /// <param name="optionsToInitializeFrom">Options to initialize from.</param>
+   /// <param name="optionsToInitializeFrom">
+   /// Options to initialize from. Options that implement <see cref="ISqlServerMergeOperationOptions"/> keep their <see cref="MergeTableHints"/>.
+   /// Without options, and with options of another type, <see cref="MergeTableHints"/> contains <see cref="SqlServerTableHintLimited.HoldLock"/>.
+   /// </param>
    public SqlServerBulkInsertOrUpdateOptions(IBulkInsertOrUpdateOptions? optionsToInitializeFrom = null)
-      : this(optionsToInitializeFrom, optionsToInitializeFrom is null)
+      : this(optionsToInitializeFrom, optionsToInitializeFrom is not ISqlServerMergeOperationOptions)
    {
    }
 
@@ -87,9 +90,6 @@ public sealed class SqlServerBulkInsertOrUpdateOptions : ISqlServerMergeOperatio
       {
          TempTableOptions = new SqlServerBulkOperationTempTableOptions(mergeOptions.TempTableOptions);
          MergeTableHints = mergeOptions.MergeTableHints.ToList();
-
-         if (holdLockDuringMerge && !MergeTableHints.Contains(SqlServerTableHintLimited.HoldLock))
-            MergeTableHints.Add(SqlServerTableHintLimited.HoldLock);
       }
       else
       {

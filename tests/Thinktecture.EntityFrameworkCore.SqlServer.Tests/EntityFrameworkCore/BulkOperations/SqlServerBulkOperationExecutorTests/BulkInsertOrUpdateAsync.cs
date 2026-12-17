@@ -762,6 +762,39 @@ public class BulkInsertOrUpdateAsync : IntegrationTestsBase
    }
 
    [Fact]
+   public async Task Should_use_HOLDLOCK_When_options_of_another_type_are_converted()
+   {
+      var existingEntity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C0C"), RequiredName = "RequiredName" };
+      ArrangeDbContext.Add(existingEntity);
+      await ArrangeDbContext.SaveChangesAsync();
+
+      existingEntity.Count = 42;
+      var newEntity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C0D"), RequiredName = "RequiredName", Count = 7 };
+
+      var affectedRows = await SUT.BulkInsertOrUpdateAsync(new[] { existingEntity, newEntity }, new OtherBulkInsertOrUpdateOptions());
+
+      affectedRows.Should().Be(2);
+      ExecutedCommands.Should().Contain(c => c.Contains("MERGE INTO") && c.Contains("WITH (HOLDLOCK)"));
+      var loaded = await AssertDbContext.TestEntities.ToDictionaryAsync(e => e.Id, e => e.Count);
+      loaded.Should().BeEquivalentTo(new Dictionary<Guid, int> { [existingEntity.Id] = 42, [newEntity.Id] = 7 });
+   }
+
+   [Fact]
+   public void Should_copy_the_MergeTableHints_of_SQL_Server_merge_options_without_adding_HoldLock()
+   {
+      new SqlServerBulkInsertOrUpdateOptions(new SqlServerBulkInsertOrUpdateOptions(holdLockDuringMerge: false)).MergeTableHints.Should().BeEmpty();
+   }
+
+   private sealed class OtherBulkInsertOrUpdateOptions : IBulkInsertOrUpdateOptions
+   {
+      public IEntityPropertiesProvider? PropertiesToInsert => null;
+      public IEntityPropertiesProvider? PropertiesToUpdate => null;
+      public IEntityPropertiesProvider? KeyProperties => null;
+      public string? TableName => null;
+      public string? Schema => null;
+   }
+
+   [Fact]
    public async Task Should_emit_HOLDLOCK_twice_When_HoldLock_is_added_to_the_default_MergeTableHints()
    {
       var existingEntity = new TestEntity { Id = new Guid("7A1C3E5B-2D4F-4A6B-8C9D-0E1F2A3B4C03"), RequiredName = "RequiredName" };
